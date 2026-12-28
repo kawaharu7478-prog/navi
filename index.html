@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>運転士支援装置（4行進行・30m通過判定）</title>
+<title>運転士支援装置（下部横バー・秒表示対応）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
@@ -16,8 +16,8 @@
   * { box-sizing: border-box; font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; }
   body { margin: 0; background: var(--bg); color: #111; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
   .device { width: 100%; max-width: 920px; background: #2b2d30; padding: 10px; border-radius: 8px; }
-  .screen { display: grid; grid-template-columns: 1fr 148px; background: var(--panel); border: 2px solid #000; min-height: 500px; }
-  .main { display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+  .screen { display: flex; flex-direction: column; background: var(--panel); border: 2px solid #000; min-height: 500px; overflow: hidden; }
+  .main { display: flex; flex-direction: column; padding: 6px; gap: 6px; flex: 1; }
   .header-bar { background: #cfd4da; border: 1px solid #888; padding: 6px 10px; font-weight: bold; font-size: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
   .header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .header-controls select { width: auto; padding: 3px 6px; font-size: 0.88rem; }
@@ -49,23 +49,47 @@
   .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
   .row .time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
-  /* 地点欄の下：現在時刻＆ダイヤ番号 */
+  /* 下部横バー（青）：現在時刻・ダイヤ番号・音・輝・メニュー */
   .bottom-bar {
-    background: #1b2432;
+    background: var(--side);
     color: #fff;
-    border-radius: 6px;
-    padding: 8px 14px;
+    padding: 8px 12px;
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: baseline;
     gap: 12px;
+    border-top: 2px solid #000;
+    flex-wrap: wrap;
   }
-  .bottom-clock { font-size: 2.3rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; }
-  .bottom-dia { font-size: 1.15rem; font-weight: bold; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .bottom-info {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .bottom-clock {
+    font-weight: 900;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    display: inline-flex;
+    align-items: baseline;
+  }
+  .clock-hm { font-size: 2.3rem; }
+  .clock-sec { font-size: 1.45rem; margin-left: 2px; opacity: 0.92; }
+  .bottom-dia {
+    font-size: 1.15rem;
+    font-weight: bold;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .bottom-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
 
-  .side { background: var(--side); color: #fff; padding: 8px; display: flex; flex-direction: column; justify-content: flex-end; }
-  .side-btns { display: flex; flex-direction: column; gap: 8px; }
-  .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 10px; font-weight: bold; cursor: pointer; font-size: 0.9rem; background: #e9ecef; }
+  .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 14px; font-weight: bold; cursor: pointer; font-size: 0.92rem; background: #e9ecef; }
   .btn-cyan { background: #8be9f5; color: #000; }
   .btn-yellow { background: #ffe45e; color: #000; }
   .btn-green { background: #7be07b; color: #000; }
@@ -108,9 +132,11 @@
   .point-item, .trip-item, .audio-item { background: #fff; border: 1px solid #ccc; padding: 8px; border-radius: 6px; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .dimmed { filter: brightness(0.35); }
   @media (max-width: 640px) {
-    .screen { grid-template-columns: 1fr 104px; }
     .row.current { font-size: 1.45rem; min-height: 78px; }
-    .bottom-clock { font-size: 1.8rem; }
+    .clock-hm { font-size: 1.75rem; }
+    .clock-sec { font-size: 1.15rem; }
+    .bottom-info { gap: 10px; }
+    .btn { padding: 7px 10px; font-size: 0.85rem; }
     .grid2, .grid3 { grid-template-columns: 1fr; }
     #pickerMap { height: 210px; }
   }
@@ -130,19 +156,19 @@
 
       <!-- 4か所表示（通り過ぎた1件 / 次地点 / 次々地点 / 次々々地点） -->
       <div class="list" id="pointList"></div>
-
-      <!-- 地点欄の下：現在時刻（大）＆ ダイヤ番号 -->
-      <div class="bottom-bar">
-        <div class="bottom-clock" id="clock">--:--</div>
-        <div class="bottom-dia">ダイヤ <span id="diaNo">122010</span></div>
-      </div>
     </div>
 
-    <div class="side">
-      <div class="side-btns">
+    <!-- 下部横バー：現在時刻（秒付き）・ダイヤ番号・音・輝・メニュー -->
+    <div class="bottom-bar">
+      <div class="bottom-info">
+        <div class="bottom-clock" id="clock">
+          <span class="clock-hm" id="clockHm">--:--</span><span class="clock-sec" id="clockSec">:--</span>
+        </div>
+        <div class="bottom-dia">ダイヤ <span id="diaNo">122010</span></div>
+      </div>
+      <div class="bottom-btns">
         <button class="btn btn-cyan" id="btnDim">音・輝</button>
         <button class="btn btn-yellow" id="btnEdit">メニュー</button>
-        <button class="btn btn-green" id="btnWatch">運行画面</button>
       </div>
     </div>
   </div>
@@ -338,7 +364,6 @@ function loadInitialState() {
 let state = loadInitialState();
 function getCurrentTrip() { return state.trips.find(t => t.id === state.activeTripId) || state.trips[0]; }
 
-// currentIndex = 2段目（次地点・黒背景）のインデックス
 let currentIndex = Math.min(1, Math.max(0, getCurrentTrip().points.length - 1));
 let hasEnteredCurrentCircle = false;
 
@@ -602,7 +627,6 @@ function render() {
   const pts = trip.points;
   currentIndex = Math.min(currentIndex, Math.max(0, pts.length - 1));
 
-  // 4行：通り過ぎた1件 / 次地点(黒・黄) / 次々地点 / 次々々地点
   const slots = [
     { idx: currentIndex - 1, cls: "passed" },
     { idx: currentIndex,     cls: "current" },
@@ -854,12 +878,17 @@ document.getElementById("btnCloseEdit").onclick = () => {
   saveState(); document.getElementById("editModal").classList.remove("open"); render();
 };
 document.getElementById("btnDim").onclick = () => { unlockAudio(); document.getElementById("screen").classList.toggle("dimmed"); };
-document.getElementById("btnWatch").onclick = () => { unlockAudio(); hideFullscreenOverlay(); document.getElementById("screen").classList.remove("dimmed"); };
 
-setInterval(() => {
+function updateClock() {
   const now = new Date();
-  document.getElementById("clock").textContent = now.toTimeString().slice(0, 5);
-}, 1000);
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  document.getElementById("clockHm").textContent = `${hh}:${mm}`;
+  document.getElementById("clockSec").textContent = `:${ss}`;
+}
+updateClock();
+setInterval(updateClock, 1000);
 
 if (navigator.geolocation) {
   navigator.geolocation.watchPosition(pos => {
@@ -874,7 +903,6 @@ if (navigator.geolocation) {
     if (d <= radius) {
       hasEnteredCurrentCircle = true;
     } else if (hasEnteredCurrentCircle && d > radius) {
-      // 半径30mの円に入ってから出た → 全画面表示して1段進行
       hasEnteredCurrentCircle = false;
       showFullscreenOverlay(target);
       if (currentIndex < trip.points.length - 1) {
