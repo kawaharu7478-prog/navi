@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>運転士支援装置（全画面表示・消去タイミング対応）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #111;
+    --panel: #d9dde2;
+    --active: #232528;
+    --accent: #f5c242;
+    --side: #23479c;
+  }
+  * { box-sizing: border-box; font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; }
+  body { margin: 0; background: var(--bg); color: #111; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+  .device { width: 100%; max-width: 900px; background: #2b2d30; padding: 10px; border-radius: 8px; }
+  .screen { display: grid; grid-template-columns: 1fr 150px; background: var(--panel); border: 2px solid #000; min-height: 460px; }
+  .main { display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+  .header-bar { background: #cfd4da; border: 1px solid #888; padding: 6px 10px; font-weight: bold; font-size: 1.05rem; display: flex; justify-content: space-between; }
+  .list { display: flex; flex-direction: column; gap: 5px; }
+  .row { display: grid; grid-template-columns: 64px 1fr 90px; align-items: center; background: #e6e9ed; border: 1px solid #9aa0a6; border-radius: 6px; padding: 10px 12px; font-size: 1.2rem; cursor: pointer; }
+  .row.active { background: var(--active); color: #fff; border-color: #000; }
+  .row.active .name, .row.active .time { color: var(--accent); font-weight: bold; }
+  .side { background: var(--side); color: #fff; padding: 8px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+  .clock { font-size: 1.8rem; font-weight: bold; line-height: 1.1; }
+  .dia { font-size: 1.2rem; font-weight: bold; margin-top: 4px; }
+  .side-btns { display: flex; flex-direction: column; gap: 8px; }
+  .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 10px; font-weight: bold; cursor: pointer; font-size: 0.9rem; background: #e9ecef; }
+  .btn-cyan { background: #8be9f5; color: #000; }
+  .btn-yellow { background: #ffe45e; color: #000; }
+  .btn-green { background: #7be07b; color: #000; }
+
+  /* 全画面オーバーレイ表示 */
+  .fullscreen-overlay {
+    position: fixed;
+    inset: 0;
+    background: #141619;
+    color: #fff;
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 24px;
+    z-index: 50;
+    user-select: none;
+    cursor: pointer;
+  }
+  .fullscreen-overlay.show { display: flex; }
+  .fs-title {
+    color: var(--accent);
+    font-size: clamp(1.3rem, 3.5vw, 2.2rem);
+    font-weight: bold;
+    margin-bottom: 16px;
+  }
+  .fs-img {
+    max-width: 92vw;
+    max-height: 55vh;
+    object-fit: contain;
+    border-radius: 8px;
+    margin-bottom: 18px;
+    background: #000;
+  }
+  .fs-text {
+    font-size: clamp(1.6rem, 5vw, 3rem);
+    font-weight: bold;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .fs-hint {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, 0.14);
+    color: #e5e7eb;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 0.9rem;
+  }
+
+  /* 編集モーダル */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; justify-content: center; align-items: center; padding: 10px; z-index: 20; }
+  .modal.open { display: flex; }
+  .modal-box { background: #f4f6f8; width: 100%; max-width: 760px; max-height: 92vh; overflow: auto; border-radius: 8px; padding: 14px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label { display: block; font-size: 0.85rem; font-weight: bold; margin-top: 8px; }
+  input, textarea, select { width: 100%; padding: 6px 8px; border: 1px solid #aaa; border-radius: 4px; background: #fff; }
+  .map-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; padding: 8px; background: #e2e6ea; border-radius: 6px; font-size: 0.88rem; }
+  .map-controls label { display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
+  #pickerMap { width: 100%; height: 260px; margin-top: 6px; border: 1px solid #888; border-radius: 6px; z-index: 1; }
+  .point-item { background: #fff; border: 1px solid #ccc; padding: 8px; border-radius: 6px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .dimmed { filter: brightness(0.35); }
+  @media (max-width: 640px) {
+    .screen { grid-template-columns: 1fr 105px; }
+    .row { font-size: 1rem; padding: 8px; }
+    #pickerMap { height: 220px; }
+  }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="screen" id="screen">
+    <div class="main">
+      <div class="header-bar">
+        <span id="routeTitle">横川：広島駅B7-祇園大</span>
+        <span id="gpsStatus">GPS: 待機中</span>
+      </div>
+      <div class="list" id="pointList"></div>
+    </div>
+    <div class="side">
+      <div>
+        <div style="font-size:0.75rem;">現在時刻</div>
+        <div class="clock" id="clock">--:--</div>
+        <div style="font-size:0.75rem; margin-top:10px;">ダイヤ運行</div>
+        <div class="dia" id="diaNo">122010</div>
+      </div>
+      <div class="side-btns">
+        <button class="btn btn-cyan" id="btnDim">音・輝</button>
+        <button class="btn btn-yellow" id="btnEdit">メニュー</button>
+        <button class="btn btn-green" id="btnWatch">運行画面</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 全画面表示オーバーレイ -->
+<div class="fullscreen-overlay" id="fsOverlay">
+  <div class="fs-title" id="fsTitle"></div>
+  <img class="fs-img" id="fsImg" alt="" />
+  <div class="fs-text" id="fsText"></div>
+  <div class="fs-hint" id="fsHint"></div>
+</div>
+
+<!-- 編集画面 -->
+<div class="modal" id="editModal">
+  <div class="modal-box">
+    <h3 style="margin-top:0;">編集画面（路線・地点・地図ピッカー）</h3>
+    <div class="grid2">
+      <div><label>路線名</label><input id="editRoute" /></div>
+      <div><label>ダイヤ番号</label><input id="editDia" /></div>
+    </div>
+
+    <hr />
+    <h4 style="margin:6px 0;">地点の追加 / 更新</h4>
+    <input type="hidden" id="editId" />
+    <div class="grid2">
+      <div><label>番号（例: 001）</label><input id="pCode" placeholder="005" /></div>
+      <div><label>地点名</label><input id="pName" placeholder="紙屋町" /></div>
+      <div><label>時刻（例: 16:07）</label><input id="pTime" placeholder="16:07" /></div>
+      <div><label>表示半径 (m)</label><input id="pRadius" type="number" min="10" value="60" /></div>
+      <div><label>地点 緯度（青ピン）</label><input id="pLat" type="number" step="any" /></div>
+      <div><label>地点 経度（青ピン）</label><input id="pLng" type="number" step="any" /></div>
+      <div><label>表示させる位置 緯度（赤ピン）</label><input id="tLat" type="number" step="any" /></div>
+      <div><label>表示させる位置 経度（赤ピン）</label><input id="tLng" type="number" step="any" /></div>
+    </div>
+
+    <!-- 地図ピッカー -->
+    <div class="map-controls">
+      <strong>地図タップで設定:</strong>
+      <label><input type="radio" name="pickMode" value="point" checked /> 地点の位置（青）</label>
+      <label><input type="radio" name="pickMode" value="trigger" /> 表示させる位置（赤＋円）</label>
+      <label><input type="radio" name="pickMode" value="both" /> 両方を同時に設定</label>
+      <button type="button" class="btn btn-cyan" id="btnGetGps">現在地を取得</button>
+    </div>
+    <div id="pickerMap"></div>
+
+    <!-- 表示を消すタイミング -->
+    <div class="grid2" style="margin-top:8px;">
+      <div>
+        <label>表示を消すタイミング</label>
+        <select id="pCloseMode">
+          <option value="timer">① 何秒か経つと自動で消える</option>
+          <option value="tap">② どこかをタップすると消える</option>
+        </select>
+      </div>
+      <div id="closeSecWrap">
+        <label>自動で消えるまでの秒数</label>
+        <input id="pCloseSec" type="number" min="1" value="5" />
+      </div>
+    </div>
+
+    <label>表示する文字</label>
+    <textarea id="pText" rows="2" placeholder="例: 徐行区間 / 信号注意"></textarea>
+
+    <label>表示する画像</label>
+    <input type="file" id="pImage" accept="image/*" />
+
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button class="btn btn-green" id="btnSavePoint">地点を保存</button>
+      <button class="btn" id="btnClearForm">フォーム初期化</button>
+    </div>
+
+    <h4 style="margin-top:16px; margin-bottom:4px;">登録済み地点</h4>
+    <div id="savedList"></div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+      <button class="btn btn-yellow" id="btnCloseEdit">閉じて反映</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const STORAGE_KEY = "driver_assist_data_v2";
+const defaultData = {
+  routeName: "横川：広島駅B7-祇園大",
+  diagramNo: "122010",
+  points: [
+    { id: "1", code: "001", name: "広島駅B7", time: "15:59", lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 50, text: "発車確認", image: "", closeMode: "timer", closeSec: 5 },
+    { id: "2", code: "002", name: "稲荷町",   time: "16:01", lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 50, text: "分岐器注意", image: "", closeMode: "tap", closeSec: 5 },
+    { id: "3", code: "003", name: "銀山町",   time: "16:02", lat: 34.3948, lng: 132.4633, tLat: 34.3948, tLng: 132.4633, radius: 50, text: "", image: "", closeMode: "timer", closeSec: 5 },
+    { id: "4", code: "004", name: "八丁堀",   time: "16:05", lat: 34.3947, lng: 132.4601, tLat: 34.3947, tLng: 132.4601, radius: 50, text: "乗降多数注意", image: "", closeMode: "timer", closeSec: 6 }
+  ]
+};
+
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || defaultData;
+let activeId = state.points[1]?.id || state.points[0]?.id || null;
+let currentImageData = "";
+let overlayTimer = null;
+let overlayCountdownInterval = null;
+let currentOverlayPoint = null;
+
+// Leaflet 地図ピッカー
+let map = null;
+let pointMarker = null;
+let triggerMarker = null;
+let triggerCircle = null;
+
+function initMap() {
+  if (map) {
+    setTimeout(() => map.invalidateSize(), 100);
+    syncMapFromInputs(true);
+    return;
+  }
+  const initLat = state.points[0]?.lat || 34.3956;
+  const initLng = state.points[0]?.lng || 132.4678;
+  map = L.map("pickerMap").setView([initLat, initLng], 15);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap"
+  }).addTo(map);
+
+  map.on("click", (e) => {
+    const lat = Number(e.latlng.lat.toFixed(6));
+    const lng = Number(e.latlng.lng.toFixed(6));
+    const mode = document.querySelector('input[name="pickMode"]:checked').value;
+    if (mode === "point" || mode === "both") {
+      document.getElementById("pLat").value = lat;
+      document.getElementById("pLng").value = lng;
+    }
+    if (mode === "trigger" || mode === "both") {
+      document.getElementById("tLat").value = lat;
+      document.getElementById("tLng").value = lng;
+    }
+    syncMapFromInputs(false);
+  });
+
+  setTimeout(() => map.invalidateSize(), 150);
+  syncMapFromInputs(true);
+}
+
+function syncMapFromInputs(pan = false) {
+  if (!map) return;
+  const pLat = parseFloat(document.getElementById("pLat").value);
+  const pLng = parseFloat(document.getElementById("pLng").value);
+  const tLat = parseFloat(document.getElementById("tLat").value);
+  const tLng = parseFloat(document.getElementById("tLng").value);
+  const radius = Math.max(10, Number(document.getElementById("pRadius").value) || 60);
+
+  if (!Number.isNaN(pLat) && !Number.isNaN(pLng)) {
+    if (!pointMarker) {
+      pointMarker = L.circleMarker([pLat, pLng], {
+        radius: 8, color: "#0b57d0", fillColor: "#4285f4", fillOpacity: 0.9, weight: 2
+      }).addTo(map).bindTooltip("地点位置");
+    } else {
+      pointMarker.setLatLng([pLat, pLng]);
+    }
+    if (pan) map.setView([pLat, pLng], 16);
+  } else if (pointMarker) {
+    map.removeLayer(pointMarker);
+    pointMarker = null;
+  }
+
+  if (!Number.isNaN(tLat) && !Number.isNaN(tLng)) {
+    if (!triggerMarker) {
+      triggerMarker = L.circleMarker([tLat, tLng], {
+        radius: 7, color: "#b3261e", fillColor: "#ea4335", fillOpacity: 0.9, weight: 2
+      }).addTo(map).bindTooltip("表示させる位置");
+    } else {
+      triggerMarker.setLatLng([tLat, tLng]);
+    }
+    if (!triggerCircle) {
+      triggerCircle = L.circle([tLat, tLng], {
+        radius, color: "#ea4335", fillColor: "#ea4335", fillOpacity: 0.18, weight: 1.5
+      }).addTo(map);
+    } else {
+      triggerCircle.setLatLng([tLat, tLng]);
+      triggerCircle.setRadius(radius);
+    }
+  } else {
+    if (triggerMarker) { map.removeLayer(triggerMarker); triggerMarker = null; }
+    if (triggerCircle) { map.removeLayer(triggerCircle); triggerCircle = null; }
+  }
+}
+
+["pLat", "pLng", "tLat", "tLng", "pRadius"].forEach(id => {
+  document.getElementById(id).addEventListener("input", () => syncMapFromInputs(false));
+});
+
+function toggleCloseSecInput() {
+  const mode = document.getElementById("pCloseMode").value;
+  document.getElementById("closeSecWrap").style.opacity = mode === "timer" ? "1" : "0.4";
+  document.getElementById("pCloseSec").disabled = mode !== "timer";
+}
+document.getElementById("pCloseMode").addEventListener("change", toggleCloseSecInput);
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function distanceMeters(lat1, lon1, lat2, lon2) {
+  if ([lat1, lon1, lat2, lon2].some(v => typeof v !== "number" || Number.isNaN(v))) return Infinity;
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function hideFullscreenOverlay() {
+  if (overlayTimer) { clearTimeout(overlayTimer); overlayTimer = null; }
+  if (overlayCountdownInterval) { clearInterval(overlayCountdownInterval); overlayCountdownInterval = null; }
+  currentOverlayPoint = null;
+  document.getElementById("fsOverlay").classList.remove("show");
+}
+
+function showFullscreenOverlay(point) {
+  if (!point || (!point.text && !point.image)) return;
+  hideFullscreenOverlay();
+
+  currentOverlayPoint = point;
+  const fs = document.getElementById("fsOverlay");
+  document.getElementById("fsTitle").textContent = `${point.code} ${point.name}`;
+  document.getElementById("fsText").textContent = point.text || "";
+
+  const img = document.getElementById("fsImg");
+  if (point.image) {
+    img.src = point.image;
+    img.style.display = "block";
+  } else {
+    img.style.display = "none";
+  }
+
+  const hint = document.getElementById("fsHint");
+  const mode = point.closeMode || "timer";
+  if (mode === "timer") {
+    let remaining = Math.max(1, Number(point.closeSec) || 5);
+    hint.textContent = `${remaining}秒後に基本画面へ戻ります`;
+    overlayCountdownInterval = setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) hint.textContent = `${remaining}秒後に基本画面へ戻ります`;
+    }, 1000);
+    overlayTimer = setTimeout(hideFullscreenOverlay, remaining * 1000);
+  } else {
+    hint.textContent = "画面のどこかをタップして基本画面へ戻る";
+  }
+
+  fs.classList.add("show");
+}
+
+// タップで閉じるモード時のみ反応
+document.getElementById("fsOverlay").addEventListener("click", () => {
+  if (currentOverlayPoint && (currentOverlayPoint.closeMode || "timer") === "tap") {
+    hideFullscreenOverlay();
+  }
+});
+
+function render() {
+  document.getElementById("routeTitle").textContent = state.routeName;
+  document.getElementById("diaNo").textContent = state.diagramNo;
+
+  const listEl = document.getElementById("pointList");
+  listEl.innerHTML = "";
+  state.points.forEach(p => {
+    const div = document.createElement("div");
+    div.className = "row" + (p.id === activeId ? " active" : "");
+    div.innerHTML = `<span>${p.code}</span><span class="name">${p.name}</span><span class="time">${p.time}</span>`;
+    div.onclick = () => {
+      activeId = p.id;
+      render();
+      showFullscreenOverlay(p);
+    };
+    listEl.appendChild(div);
+  });
+}
+
+function renderSavedList() {
+  const wrap = document.getElementById("savedList");
+  wrap.innerHTML = "";
+  state.points.forEach(p => {
+    const closeLabel = (p.closeMode || "timer") === "timer"
+      ? `${p.closeSec || 5}秒で自動消去`
+      : "タップで消去";
+    const item = document.createElement("div");
+    item.className = "point-item";
+    item.innerHTML = `
+      <div><strong>${p.code} ${p.name}</strong> (${p.time})<br><small>表示位置: ${p.tLat}, ${p.tLng} / 半径${p.radius}m / ${closeLabel}</small></div>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-cyan" data-edit="${p.id}">編集</button>
+        <button class="btn" data-del="${p.id}">削除</button>
+      </div>`;
+    wrap.appendChild(item);
+  });
+  wrap.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => loadPointToForm(b.dataset.edit));
+  wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    state.points = state.points.filter(x => x.id !== b.dataset.del);
+    saveState(); renderSavedList(); render();
+  });
+}
+
+function loadPointToForm(id) {
+  const p = state.points.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById("editId").value = p.id;
+  document.getElementById("pCode").value = p.code;
+  document.getElementById("pName").value = p.name;
+  document.getElementById("pTime").value = p.time;
+  document.getElementById("pRadius").value = p.radius ?? 60;
+  document.getElementById("pLat").value = p.lat ?? "";
+  document.getElementById("pLng").value = p.lng ?? "";
+  document.getElementById("tLat").value = p.tLat ?? "";
+  document.getElementById("tLng").value = p.tLng ?? "";
+  document.getElementById("pCloseMode").value = p.closeMode || "timer";
+  document.getElementById("pCloseSec").value = p.closeSec ?? 5;
+  document.getElementById("pText").value = p.text ?? "";
+  currentImageData = p.image || "";
+  toggleCloseSecInput();
+  syncMapFromInputs(true);
+}
+
+function clearForm() {
+  ["editId","pCode","pName","pTime","pLat","pLng","tLat","tLng","pText","pImage"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("pRadius").value = 60;
+  document.getElementById("pCloseMode").value = "timer";
+  document.getElementById("pCloseSec").value = 5;
+  currentImageData = "";
+  toggleCloseSecInput();
+  syncMapFromInputs(false);
+}
+
+document.getElementById("pImage").addEventListener("change", e => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { currentImageData = reader.result; };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById("btnGetGps").onclick = () => {
+  if (!navigator.geolocation) return alert("GPS非対応ブラウザです");
+  navigator.geolocation.getCurrentPosition(pos => {
+    const lat = Number(pos.coords.latitude.toFixed(6));
+    const lng = Number(pos.coords.longitude.toFixed(6));
+    const mode = document.querySelector('input[name="pickMode"]:checked').value;
+    if (mode === "point" || mode === "both") {
+      document.getElementById("pLat").value = lat;
+      document.getElementById("pLng").value = lng;
+    }
+    if (mode === "trigger" || mode === "both") {
+      document.getElementById("tLat").value = lat;
+      document.getElementById("tLng").value = lng;
+    }
+    syncMapFromInputs(true);
+  }, err => alert("GPS取得失敗: " + err.message), { enableHighAccuracy: true });
+};
+
+document.getElementById("btnSavePoint").onclick = () => {
+  const id = document.getElementById("editId").value || String(Date.now());
+  const point = {
+    id,
+    code: document.getElementById("pCode").value.trim() || "000",
+    name: document.getElementById("pName").value.trim() || "無名地点",
+    time: document.getElementById("pTime").value.trim() || "--:--",
+    radius: Number(document.getElementById("pRadius").value) || 60,
+    lat: parseFloat(document.getElementById("pLat").value),
+    lng: parseFloat(document.getElementById("pLng").value),
+    tLat: parseFloat(document.getElementById("tLat").value),
+    tLng: parseFloat(document.getElementById("tLng").value),
+    closeMode: document.getElementById("pCloseMode").value,
+    closeSec: Math.max(1, Number(document.getElementById("pCloseSec").value) || 5),
+    text: document.getElementById("pText").value,
+    image: currentImageData
+  };
+  const idx = state.points.findIndex(x => x.id === id);
+  if (idx >= 0) state.points[idx] = point;
+  else state.points.push(point);
+  saveState(); renderSavedList(); clearForm();
+};
+
+document.getElementById("btnClearForm").onclick = clearForm;
+document.getElementById("btnEdit").onclick = () => {
+  hideFullscreenOverlay();
+  document.getElementById("editRoute").value = state.routeName;
+  document.getElementById("editDia").value = state.diagramNo;
+  renderSavedList();
+  toggleCloseSecInput();
+  document.getElementById("editModal").classList.add("open");
+  initMap();
+};
+document.getElementById("btnCloseEdit").onclick = () => {
+  state.routeName = document.getElementById("editRoute").value.trim() || state.routeName;
+  state.diagramNo = document.getElementById("editDia").value.trim() || state.diagramNo;
+  saveState();
+  document.getElementById("editModal").classList.remove("open");
+  render();
+};
+document.getElementById("btnDim").onclick = () => document.getElementById("screen").classList.toggle("dimmed");
+document.getElementById("btnWatch").onclick = () => {
+  hideFullscreenOverlay();
+  document.getElementById("screen").classList.remove("dimmed");
+};
+
+setInterval(() => {
+  const now = new Date();
+  document.getElementById("clock").textContent = now.toTimeString().slice(0, 5);
+}, 1000);
+
+if (navigator.geolocation) {
+  navigator.geolocation.watchPosition(pos => {
+    const { latitude, longitude } = pos.coords;
+    document.getElementById("gpsStatus").textContent = `GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+    let best = null;
+    let bestDist = Infinity;
+    for (const p of state.points) {
+      const d = distanceMeters(latitude, longitude, p.tLat, p.tLng);
+      if (d <= (p.radius || 60) && d < bestDist) {
+        best = p;
+        bestDist = d;
+      }
+    }
+    if (best && best.id !== activeId) {
+      activeId = best.id;
+      render();
+      showFullscreenOverlay(best);
+    }
+  }, err => {
+    document.getElementById("gpsStatus").textContent = `GPSエラー: ${err.code}`;
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+}
+
+render();
+toggleCloseSecInput();
+</script>
+</body>
+</html>
