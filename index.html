@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>運転士支援装置（音なし既定・白背景黒文字）</title>
+<title>運転士支援装置（点滅時間可変・デフォルト0.5秒）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
@@ -194,8 +194,9 @@
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; justify-content: center; align-items: center; padding: 10px; z-index: 20; }
   .modal.open { display: flex; }
   .modal-box { background: #f4f6f8; width: 100%; max-width: 820px; max-height: 92vh; overflow: auto; border-radius: 8px; padding: 14px; }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  .shortcut-hint { font-size: 0.78rem; color: #4b5563; background: #e5e7eb; padding: 3px 8px; border-radius: 4px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   label { display: block; font-size: 0.85rem; font-weight: bold; margin-top: 8px; }
   input, textarea, select { width: 100%; padding: 6px 8px; border: 1px solid #aaa; border-radius: 4px; background: #fff; }
   input[type="color"] { height: 36px; padding: 2px; }
@@ -226,7 +227,7 @@
     .clock-sec { font-size: 1.5rem; }
     .bottom-info { gap: 10px; }
     .btn { padding: 7px 9px; font-size: 0.82rem; }
-    .grid2, .grid3 { grid-template-columns: 1fr; }
+    .grid2 { grid-template-columns: 1fr; }
     #pickerMap { height: 210px; }
   }
 </style>
@@ -237,7 +238,7 @@
     <div class="main">
       <div class="header-bar">
         <div class="header-controls">
-          <select id="quickTripSelect" title="行程を呼び出し"></select>
+          <select id="quickTripSelect" title="行路を呼び出し"></select>
           <span id="routeTitle">横川：広島駅B7-祇園大</span>
         </div>
         <span id="gpsStatus">GPS: 待機中</span>
@@ -273,10 +274,13 @@
 <!-- 編集モーダル -->
 <div class="modal" id="editModal">
   <div class="modal-box">
-    <h3 style="margin:0 0 6px;">編集画面（必要な項目を開いて編集）</h3>
+    <div class="modal-head">
+      <h3 style="margin:0;">編集画面（必要な項目を開いて編集）</h3>
+      <span class="shortcut-hint" id="historyStatus">Ctrl+Z: 戻る / Ctrl+Y: 進む / Ctrl+S: data.json保存</span>
+    </div>
 
     <div class="grid2">
-      <div><label>路線名</label><input id="editRoute" /></div>
+      <div><label>行路名（路線名と同一）</label><input id="editRoute" /></div>
       <div><label>ダイヤ番号</label><input id="editDia" /></div>
     </div>
 
@@ -296,20 +300,20 @@
     </details>
 
     <details class="acc">
-      <summary>行程の作成・呼び出し</summary>
+      <summary>行路の作成・呼び出し</summary>
       <div class="acc-body">
         <div class="grid2">
           <div>
-            <label style="margin:0;">現在の行程</label>
+            <label style="margin:0;">現在の行路</label>
             <select id="editTripSelect"></select>
           </div>
           <div>
-            <label style="margin:0;">行程名（呼び出し表示用）</label>
+            <label style="margin:0;">行路名（路線名と同一）</label>
             <input id="editTripName" placeholder="例: 平日朝 広島駅→祇園" />
           </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-          <button type="button" class="btn btn-green" id="btnNewTrip">+ 新規行程</button>
+          <button type="button" class="btn btn-green" id="btnNewTrip">+ 新規行路</button>
           <button type="button" class="btn btn-cyan" id="btnCloneTrip">複製</button>
           <button type="button" class="btn" id="btnDeleteTrip">削除</button>
         </div>
@@ -349,7 +353,7 @@
         </div>
         <button type="button" class="btn btn-green" id="btnAddAudio" style="margin-top:6px;">サウンドを追加</button>
         <div style="margin-top:8px;">
-          <label style="margin:0;">行程の既定サウンド</label>
+          <label style="margin:0;">行路の既定サウンド</label>
           <select id="editDefaultAudio"></select>
         </div>
         <div id="audioList"></div>
@@ -394,9 +398,15 @@
           </div>
         </div>
 
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; flex-wrap:wrap; gap:6px;">
-          <h4 style="margin:0;">表示する文字列・画像（0.5秒ごとに順番ループ）</h4>
-          <div style="display:flex; gap:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:end; margin-top:12px; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h4 style="margin:0;">表示する文字列・画像（順番ループ）</h4>
+          </div>
+          <div style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
+            <div style="width:140px;">
+              <label style="margin:0;">点滅間隔 (秒)</label>
+              <input id="editBlinkSec" type="number" min="0.1" max="10" step="0.1" value="0.5" />
+            </div>
             <button type="button" class="btn btn-cyan" id="btnAddTextItem">+ 文字追加</button>
             <button type="button" class="btn btn-cyan" id="btnAddImageItem">+ 画像追加</button>
           </div>
@@ -425,16 +435,25 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const STORAGE_KEY = "driver_assist_data_v9";
+const STORAGE_KEY = "driver_assist_data_v11";
 const DEFAULT_TEXT_COLOR = "#000000";
 const DEFAULT_BG_COLOR = "#ffffff";
+const DEFAULT_BLINK_SEC = 0.5;
+const HISTORY_LIMIT = 50;
+
+function sanitizeBlinkSec(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_BLINK_SEC;
+  return Math.min(10, Math.max(0.1, Math.round(n * 10) / 10));
+}
 
 function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
   return {
     id: "trip-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
     tripName: name,
-    routeName: "横川：広島駅B7-祇園大",
+    routeName: name,
     diagramNo: "122010",
+    blinkSec: DEFAULT_BLINK_SEC,
     soundEnabled: false,
     defaultAudioId: "",
     points: [
@@ -447,9 +466,19 @@ function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
   };
 }
 
+function normalizeStateTrips(rawState) {
+  rawState.trips.forEach(t => {
+    const unified = (t.routeName || t.tripName || "無題行路").trim();
+    t.routeName = unified;
+    t.tripName = unified;
+    t.blinkSec = sanitizeBlinkSec(t.blinkSec);
+  });
+  return rawState;
+}
+
 function loadInitialState() {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-  if (saved && Array.isArray(saved.trips) && saved.trips.length) return saved;
+  if (saved && Array.isArray(saved.trips) && saved.trips.length) return normalizeStateTrips(saved);
   const initialTrip = createDefaultTrip("横川：広島駅B7-祇園大");
   return { activeTripId: initialTrip.id, ghRepo: "", ghAudioDir: "sounds", audioLibrary: [], trips: [initialTrip] };
 }
@@ -461,13 +490,106 @@ let currentIndex = Math.min(1, Math.max(0, getCurrentTrip().points.length - 1));
 let hasEnteredCurrentCircle = false;
 let lastCoords = null;
 
+// 編集履歴（Undo / Redo）
+let undoStack = [];
+let redoStack = [];
+let isApplyingHistory = false;
+
 let draftItems = [];
 let overlayTimer = null, overlayCountdownInterval = null, sequenceInterval = null;
 let sequenceIndex = 0, singleBlankPhase = false, currentOverlayPoint = null;
 let audioCtx = null, currentAudioElement = null;
 let map = null, pointMarker = null, triggerMarker = null, triggerCircle = null;
 
-function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function saveState() {
+  normalizeStateTrips(state);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function snapshotState() {
+  return JSON.stringify({ state, currentIndex });
+}
+
+function updateHistoryStatus() {
+  const el = document.getElementById("historyStatus");
+  if (!el) return;
+  el.textContent = `Ctrl+Z: 戻る(${undoStack.length}) / Ctrl+Y: 進む(${redoStack.length}) / Ctrl+S: 保存`;
+}
+
+function pushUndoSnapshot() {
+  if (isApplyingHistory) return;
+  const snap = snapshotState();
+  if (undoStack[undoStack.length - 1] === snap) return;
+  undoStack.push(snap);
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+  redoStack = [];
+  updateHistoryStatus();
+}
+
+function undoEdit() {
+  if (!undoStack.length) return;
+  const currentSnap = snapshotState();
+  redoStack.push(currentSnap);
+  const prevSnap = undoStack.pop();
+  const parsed = JSON.parse(prevSnap);
+  isApplyingHistory = true;
+  state = normalizeStateTrips(parsed.state);
+  currentIndex = parsed.currentIndex ?? 0;
+  hasEnteredCurrentCircle = false;
+  saveState();
+  syncEditFormFromTrip();
+  render();
+  isApplyingHistory = false;
+  updateHistoryStatus();
+}
+
+function redoEdit() {
+  if (!redoStack.length) return;
+  const currentSnap = snapshotState();
+  undoStack.push(currentSnap);
+  const nextSnap = redoStack.pop();
+  const parsed = JSON.parse(nextSnap);
+  isApplyingHistory = true;
+  state = normalizeStateTrips(parsed.state);
+  currentIndex = parsed.currentIndex ?? 0;
+  hasEnteredCurrentCircle = false;
+  saveState();
+  syncEditFormFromTrip();
+  render();
+  isApplyingHistory = false;
+  updateHistoryStatus();
+}
+
+function syncRouteInputs(value) {
+  const routeInput = document.getElementById("editRoute");
+  const tripInput = document.getElementById("editTripName");
+  if (routeInput.value !== value) routeInput.value = value;
+  if (tripInput.value !== value) tripInput.value = value;
+  const trip = getCurrentTrip();
+  trip.routeName = value;
+  trip.tripName = value;
+}
+
+function exportDataJson() {
+  const trip = getCurrentTrip();
+  const unifiedName = (document.getElementById("editRoute").value || document.getElementById("editTripName").value || trip.routeName).trim() || trip.routeName;
+  trip.routeName = unifiedName;
+  trip.tripName = unifiedName;
+  trip.diagramNo = document.getElementById("editDia").value.trim() || trip.diagramNo;
+  trip.blinkSec = sanitizeBlinkSec(document.getElementById("editBlinkSec").value);
+  trip.soundEnabled = document.getElementById("editSoundEnabled").checked;
+  trip.defaultAudioId = document.getElementById("editDefaultAudio").value || "";
+  state.ghRepo = document.getElementById("ghRepo").value.trim();
+  state.ghAudioDir = (document.getElementById("ghAudioDir").value.trim() || "sounds").replace(/^\/+|\/+$/g, "");
+  saveState();
+  render();
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "data.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 function unlockAudio() {
   try {
@@ -576,10 +698,7 @@ function snapToNearestPoint(lat, lng) {
     const tLat = typeof p.tLat === "number" && !Number.isNaN(p.tLat) ? p.tLat : p.lat;
     const tLng = typeof p.tLng === "number" && !Number.isNaN(p.tLng) ? p.tLng : p.lng;
     const d = distanceMeters(lat, lng, tLat, tLng);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = idx;
-    }
+    if (d < bestDist) { bestDist = d; bestIdx = idx; }
   });
   currentIndex = bestIdx;
   const target = pts[bestIdx];
@@ -624,11 +743,12 @@ function showFullscreenOverlay(point) {
   currentOverlayPoint = point;
   sequenceIndex = 0; singleBlankPhase = false;
   renderSequenceFrame(items);
+  const blinkMs = sanitizeBlinkSec(getCurrentTrip().blinkSec) * 1000;
   sequenceInterval = setInterval(() => {
     if (items.length === 1) singleBlankPhase = !singleBlankPhase;
     else sequenceIndex = (sequenceIndex + 1) % items.length;
     renderSequenceFrame(items);
-  }, 500);
+  }, blinkMs);
   const hint = document.getElementById("fsHint");
   const mode = point.closeMode || "timer";
   if (mode === "timer") {
@@ -653,7 +773,7 @@ document.getElementById("fsOverlay").addEventListener("click", () => {
 
 function renderTripSelectors() {
   const optionsHtml = state.trips
-    .map(t => `<option value="${t.id}" ${t.id === state.activeTripId ? "selected" : ""}>${t.tripName || t.routeName}</option>`)
+    .map(t => `<option value="${t.id}" ${t.id === state.activeTripId ? "selected" : ""}>${t.routeName || t.tripName}</option>`)
     .join("");
   document.getElementById("quickTripSelect").innerHTML = optionsHtml;
   document.getElementById("editTripSelect").innerHTML = optionsHtml;
@@ -693,6 +813,7 @@ function renderAudioSelectors() {
     currentAudioElement.play().catch(() => alert("再生できませんでした。URLを確認してください。"));
   });
   listWrap.querySelectorAll("[data-del-audio]").forEach(b => b.onclick = () => {
+    pushUndoSnapshot();
     state.audioLibrary = state.audioLibrary.filter(x => x.id !== b.dataset.delAudio);
     if (trip.defaultAudioId === b.dataset.delAudio) trip.defaultAudioId = "";
     saveState(); renderAudioSelectors();
@@ -705,7 +826,7 @@ function renderTripList() {
   state.trips.forEach(t => {
     const row = document.createElement("div");
     row.className = "trip-item";
-    row.innerHTML = `<div><strong>${t.tripName || t.routeName}</strong>（ダイヤ: ${t.diagramNo} / ${t.points.length}地点）</div>
+    row.innerHTML = `<div><strong>${t.routeName || t.tripName}</strong>（ダイヤ: ${t.diagramNo} / 点滅${sanitizeBlinkSec(t.blinkSec)}秒 / ${t.points.length}地点）</div>
       <button type="button" class="btn btn-yellow" data-load-trip="${t.id}">呼び出し</button>`;
     wrap.appendChild(row);
   });
@@ -722,13 +843,16 @@ function switchTrip(tripId) {
 
 function syncEditFormFromTrip() {
   const trip = getCurrentTrip();
-  document.getElementById("editTripName").value = trip.tripName || "";
-  document.getElementById("editRoute").value = trip.routeName || "";
+  const unifiedName = trip.routeName || trip.tripName || "";
+  document.getElementById("editRoute").value = unifiedName;
+  document.getElementById("editTripName").value = unifiedName;
   document.getElementById("editDia").value = trip.diagramNo || "";
+  document.getElementById("editBlinkSec").value = sanitizeBlinkSec(trip.blinkSec);
   document.getElementById("editSoundEnabled").checked = Boolean(trip.soundEnabled);
   document.getElementById("ghRepo").value = state.ghRepo || "";
   document.getElementById("ghAudioDir").value = state.ghAudioDir || "sounds";
   renderTripSelectors(); renderTripList(); renderAudioSelectors(); renderSavedList(); clearForm(); initMap();
+  updateHistoryStatus();
 }
 
 function render() {
@@ -794,17 +918,18 @@ function render() {
 }
 
 function renderItemEditor() {
+  const blinkLabel = `${sanitizeBlinkSec(document.getElementById("editBlinkSec").value)}秒表示`;
   const wrap = document.getElementById("itemEditorList");
   wrap.innerHTML = "";
   draftItems.forEach((it, idx) => {
     const card = document.createElement("div");
     card.className = "item-card";
     if (it.type === "image") {
-      card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 画像（0.5秒表示）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
+      card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 画像（${blinkLabel}）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
         <input type="file" accept="image/*" data-file="${idx}" style="margin-top:6px;" />
         ${it.image ? `<div style="margin-top:6px;"><img src="${it.image}" style="max-height:90px; background:#000;" /></div>` : ""}`;
     } else {
-      card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 文字（0.5秒表示）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
+      card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 文字（${blinkLabel}）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
         <textarea rows="2" data-text="${idx}" placeholder="表示する文字" style="margin-top:6px;">${it.text || ""}</textarea>
         <div class="grid2" style="margin-top:6px;">
           <div><label style="margin:0;">文字色</label><input type="color" data-color="${idx}" value="${it.color || DEFAULT_TEXT_COLOR}" /></div>
@@ -825,6 +950,16 @@ function renderItemEditor() {
     reader.readAsDataURL(file);
   });
 }
+
+document.getElementById("editBlinkSec").addEventListener("change", (e) => {
+  pushUndoSnapshot();
+  const val = sanitizeBlinkSec(e.target.value);
+  e.target.value = val;
+  getCurrentTrip().blinkSec = val;
+  saveState();
+  renderItemEditor();
+  renderTripList();
+});
 
 document.getElementById("btnAddTextItem").onclick = () => {
   draftItems.push({ type: "text", text: "", color: DEFAULT_TEXT_COLOR, bgColor: DEFAULT_BG_COLOR, image: "" });
@@ -849,7 +984,11 @@ function renderSavedList() {
     wrap.appendChild(item);
   });
   wrap.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { document.getElementById("pointEditorAcc").open = true; loadPointToForm(b.dataset.edit); });
-  wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { trip.points = trip.points.filter(x => x.id !== b.dataset.del); saveState(); renderSavedList(); render(); });
+  wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    pushUndoSnapshot();
+    trip.points = trip.points.filter(x => x.id !== b.dataset.del);
+    saveState(); renderSavedList(); render();
+  });
 }
 
 function loadPointToForm(id) {
@@ -883,26 +1022,28 @@ function clearForm() {
 
 function applyImportedState(parsed) {
   if (!parsed || !Array.isArray(parsed.trips) || !parsed.trips.length) return alert("data.json の形式が正しくありません");
-  state = parsed;
+  pushUndoSnapshot();
+  state = normalizeStateTrips(parsed);
   if (!state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = state.trips[0].id;
   currentIndex = Math.min(1, Math.max(0, getCurrentTrip().points.length - 1));
   hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render(); alert("データを読み込みました");
 }
 
-document.getElementById("btnExportJson").onclick = () => {
-  const trip = getCurrentTrip();
-  trip.tripName = document.getElementById("editTripName").value.trim() || trip.tripName;
-  trip.routeName = document.getElementById("editRoute").value.trim() || trip.routeName;
-  trip.diagramNo = document.getElementById("editDia").value.trim() || trip.diagramNo;
-  trip.soundEnabled = document.getElementById("editSoundEnabled").checked;
-  trip.defaultAudioId = document.getElementById("editDefaultAudio").value || "";
-  state.ghRepo = document.getElementById("ghRepo").value.trim();
-  state.ghAudioDir = (document.getElementById("ghAudioDir").value.trim() || "sounds").replace(/^\/+|\/+$/g, "");
+document.getElementById("editRoute").addEventListener("input", e => {
+  pushUndoSnapshot();
+  syncRouteInputs(e.target.value);
   saveState();
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "data.json"; a.click(); URL.revokeObjectURL(a.href);
-};
+  render();
+});
+document.getElementById("editTripName").addEventListener("input", e => {
+  pushUndoSnapshot();
+  syncRouteInputs(e.target.value);
+  saveState();
+  render();
+});
+
+document.getElementById("btnExportJson").onclick = exportDataJson;
 document.getElementById("btnImportJsonBtn").onclick = () => document.getElementById("importJsonFile").click();
 document.getElementById("importJsonFile").onchange = (e) => {
   const file = e.target.files?.[0]; if (!file) return;
@@ -921,19 +1062,23 @@ document.getElementById("btnLoadRemoteJson").onclick = async () => {
 document.getElementById("quickTripSelect").onchange = e => switchTrip(e.target.value);
 document.getElementById("editTripSelect").onchange = e => { switchTrip(e.target.value); syncEditFormFromTrip(); };
 document.getElementById("btnNewTrip").onclick = () => {
-  const newTrip = createDefaultTrip("新規行程 " + (state.trips.length + 1));
+  pushUndoSnapshot();
+  const newTrip = createDefaultTrip("新規行路 " + (state.trips.length + 1));
   newTrip.points = [];
   state.trips.push(newTrip); state.activeTripId = newTrip.id; currentIndex = 0; hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render();
 };
 document.getElementById("btnCloneTrip").onclick = () => {
+  pushUndoSnapshot();
   const base = getCurrentTrip(); const copy = JSON.parse(JSON.stringify(base));
-  copy.id = "trip-" + Date.now(); copy.tripName = (base.tripName || base.routeName) + " (複製)";
+  const clonedName = (base.routeName || base.tripName) + " (複製)";
+  copy.id = "trip-" + Date.now(); copy.routeName = clonedName; copy.tripName = clonedName;
   state.trips.push(copy); state.activeTripId = copy.id; currentIndex = 0; hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render();
 };
 document.getElementById("btnDeleteTrip").onclick = () => {
-  if (state.trips.length <= 1) return alert("最後の1行程は削除できません");
+  if (state.trips.length <= 1) return alert("最後の1行路は削除できません");
+  pushUndoSnapshot();
   state.trips = state.trips.filter(t => t.id !== state.activeTripId);
   state.activeTripId = state.trips[0].id; currentIndex = 0; hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render();
@@ -943,6 +1088,7 @@ document.getElementById("btnAddAudio").onclick = () => {
   const label = document.getElementById("newAudioLabel").value.trim();
   const url = document.getElementById("newAudioUrl").value.trim();
   if (!url) return alert("音声URLを入力してください");
+  pushUndoSnapshot();
   const trip = getCurrentTrip();
   const newId = "aud-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5);
   state.audioLibrary.push({ id: newId, label: label || url.split("/").pop(), url });
@@ -963,6 +1109,7 @@ document.getElementById("btnFetchGhAudio").onclick = async () => {
     const files = await res.json();
     const audioFiles = files.filter(f => f.type === "file" && /\.(mp3|wav|ogg|m4a|aac)$/i.test(f.name));
     if (!audioFiles.length) return alert("対象フォルダに音声ファイルが見つかりませんでした");
+    pushUndoSnapshot();
     audioFiles.forEach(f => {
       const rawUrl = f.download_url || `https://raw.githubusercontent.com/${repo}/main/${dir}/${f.name}`;
       if (!state.audioLibrary.some(a => a.url === rawUrl)) state.audioLibrary.push({ id: "aud-" + f.sha.slice(0, 8), label: f.name, url: rawUrl });
@@ -985,16 +1132,12 @@ document.getElementById("btnGetGps").onclick = () => {
 
 document.getElementById("btnResetToGps").onclick = () => {
   unlockAudio();
-  if (lastCoords) {
-    snapToNearestPoint(lastCoords.lat, lastCoords.lng);
-    return;
-  }
+  if (lastCoords) { snapToNearestPoint(lastCoords.lat, lastCoords.lng); return; }
   if (!navigator.geolocation) return alert("GPS非対応ブラウザです");
   document.getElementById("gpsStatus").textContent = "GPS: 現在地を取得中...";
   navigator.geolocation.getCurrentPosition(
     pos => {
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
       lastCoords = { lat, lng };
       snapToNearestPoint(lat, lng);
     },
@@ -1007,7 +1150,9 @@ document.getElementById("btnResetToGps").onclick = () => {
 };
 
 document.getElementById("btnSavePoint").onclick = () => {
+  pushUndoSnapshot();
   const trip = getCurrentTrip();
+  trip.blinkSec = sanitizeBlinkSec(document.getElementById("editBlinkSec").value);
   const id = document.getElementById("editId").value || String(Date.now());
   const point = {
     id,
@@ -1032,12 +1177,21 @@ document.getElementById("btnTestSound").onclick = () => {
   playAlertSound(document.getElementById("editDefaultAudio").value, true);
 };
 document.getElementById("btnClearForm").onclick = clearForm;
-document.getElementById("btnEdit").onclick = () => { unlockAudio(); hideFullscreenOverlay(); document.getElementById("editModal").classList.add("open"); syncEditFormFromTrip(); };
+document.getElementById("btnEdit").onclick = () => {
+  unlockAudio();
+  hideFullscreenOverlay();
+  undoStack = [];
+  redoStack = [];
+  document.getElementById("editModal").classList.add("open");
+  syncEditFormFromTrip();
+};
 document.getElementById("btnCloseEdit").onclick = () => {
   const trip = getCurrentTrip();
-  trip.tripName = document.getElementById("editTripName").value.trim() || trip.tripName;
-  trip.routeName = document.getElementById("editRoute").value.trim() || trip.routeName;
+  const unifiedName = (document.getElementById("editRoute").value || document.getElementById("editTripName").value || trip.routeName).trim() || trip.routeName;
+  trip.routeName = unifiedName;
+  trip.tripName = unifiedName;
   trip.diagramNo = document.getElementById("editDia").value.trim() || trip.diagramNo;
+  trip.blinkSec = sanitizeBlinkSec(document.getElementById("editBlinkSec").value);
   trip.soundEnabled = document.getElementById("editSoundEnabled").checked;
   trip.defaultAudioId = document.getElementById("editDefaultAudio").value || "";
   state.ghRepo = document.getElementById("ghRepo").value.trim();
@@ -1045,6 +1199,29 @@ document.getElementById("btnCloseEdit").onclick = () => {
   saveState(); document.getElementById("editModal").classList.remove("open"); render();
 };
 document.getElementById("btnDim").onclick = () => { unlockAudio(); document.getElementById("screen").classList.toggle("dimmed"); };
+
+// 編集中ショートカット：Ctrl+Z（戻る）、Ctrl+Y（進む）、Ctrl+S（data.json書き出し）
+document.addEventListener("keydown", (e) => {
+  const modalOpen = document.getElementById("editModal").classList.contains("open");
+  if (!modalOpen) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod || e.altKey) return;
+
+  const key = e.key.toLowerCase();
+  const activeTag = document.activeElement?.tagName;
+  const isTextInput = activeTag === "INPUT" || activeTag === "TEXTAREA";
+
+  if (key === "s") {
+    e.preventDefault();
+    exportDataJson();
+  } else if (key === "z" && !e.shiftKey && !isTextInput) {
+    e.preventDefault();
+    undoEdit();
+  } else if ((key === "y" || (key === "z" && e.shiftKey)) && !isTextInput) {
+    e.preventDefault();
+    redoEdit();
+  }
+});
 
 function updateClock() {
   const now = new Date();
