@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>運転士支援装置（全画面・複数表示・点滅・音声対応）</title>
+<title>運転士支援装置（順次0.5秒切替・全画面・音声対応）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
@@ -39,7 +39,6 @@
     background: #000;
     color: #fff;
     display: none;
-    flex-direction: column;
     justify-content: stretch;
     align-items: stretch;
     z-index: 50;
@@ -48,28 +47,21 @@
     overflow: hidden;
   }
   .fullscreen-overlay.show { display: flex; }
-  .fs-items {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
+  .fs-stage {
     width: 100%;
     height: 100%;
-  }
-  .fs-item {
-    flex: 1;
-    width: 100%;
     display: flex;
     justify-content: center;
     align-items: center;
     text-align: center;
-    padding: 16px 24px;
+    padding: 20px 28px;
     overflow: hidden;
   }
-  .fs-item.blink-off { visibility: hidden; }
+  .fs-stage.blank { background: #000; }
   .fs-text {
-    font-size: clamp(2.4rem, 8vw, 6rem);
+    font-size: clamp(2.8rem, 9.5vw, 7rem);
     font-weight: 900;
-    line-height: 1.15;
+    line-height: 1.12;
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -142,7 +134,7 @@
 
 <!-- 全画面表示オーバーレイ -->
 <div class="fullscreen-overlay" id="fsOverlay">
-  <div class="fs-items" id="fsItems"></div>
+  <div class="fs-stage" id="fsStage"></div>
   <div class="fs-hint" id="fsHint"></div>
 </div>
 
@@ -199,7 +191,7 @@
     </div>
 
     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-      <h4 style="margin:0;">表示する文字列・画像（複数可）</h4>
+      <h4 style="margin:0;">表示する文字列・画像（0.5秒ごとに順番ループ）</h4>
       <div style="display:flex; gap:6px;">
         <button type="button" class="btn btn-cyan" id="btnAddTextItem">+ 文字追加</button>
         <button type="button" class="btn btn-cyan" id="btnAddImageItem">+ 画像追加</button>
@@ -223,7 +215,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const STORAGE_KEY = "driver_assist_data_v3";
+const STORAGE_KEY = "driver_assist_data_v4";
 const defaultData = {
   routeName: "横川：広島駅B7-祇園大",
   diagramNo: "122010",
@@ -233,13 +225,18 @@ const defaultData = {
       id: "1", code: "001", name: "広島駅B7", time: "15:59",
       lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 50,
       closeMode: "timer", closeSec: 5,
-      items: [{ type: "text", text: "発車確認", color: "#ffe45e", bgColor: "#111111", blink: true, image: "" }]
+      items: [
+        { type: "text", text: "発車確認", color: "#ffe45e", bgColor: "#111111", image: "" },
+        { type: "text", text: "指差喚呼", color: "#ffffff", bgColor: "#991b1b", image: "" }
+      ]
     },
     {
       id: "2", code: "002", name: "稲荷町", time: "16:01",
       lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 50,
       closeMode: "tap", closeSec: 5,
-      items: [{ type: "text", text: "分岐器注意", color: "#ffffff", bgColor: "#991b1b", blink: true, image: "" }]
+      items: [
+        { type: "text", text: "分岐器注意", color: "#ffffff", bgColor: "#991b1b", image: "" }
+      ]
     }
   ]
 };
@@ -251,8 +248,9 @@ let activeId = state.points[1]?.id || state.points[0]?.id || null;
 let draftItems = [];
 let overlayTimer = null;
 let overlayCountdownInterval = null;
-let blinkInterval = null;
-let blinkPhase = false;
+let sequenceInterval = null;
+let sequenceIndex = 0;
+let singleBlankPhase = false;
 let currentOverlayPoint = null;
 let audioCtx = null;
 
@@ -368,37 +366,41 @@ function distanceMeters(lat1, lon1, lat2, lon2) {
 function hideFullscreenOverlay() {
   if (overlayTimer) { clearTimeout(overlayTimer); overlayTimer = null; }
   if (overlayCountdownInterval) { clearInterval(overlayCountdownInterval); overlayCountdownInterval = null; }
-  if (blinkInterval) { clearInterval(blinkInterval); blinkInterval = null; }
-  blinkPhase = false;
+  if (sequenceInterval) { clearInterval(sequenceInterval); sequenceInterval = null; }
+  sequenceIndex = 0;
+  singleBlankPhase = false;
   currentOverlayPoint = null;
   document.getElementById("fsOverlay").classList.remove("show");
 }
 
-function renderFullscreenItems(items) {
-  const wrap = document.getElementById("fsItems");
-  wrap.innerHTML = "";
-  items.forEach(item => {
-    const div = document.createElement("div");
-    div.className = "fs-item" + (item.blink && blinkPhase ? " blink-off" : "");
-    div.style.background = item.type === "text" ? (item.bgColor || "#000000") : "#000000";
+function renderSequenceFrame(items) {
+  const stage = document.getElementById("fsStage");
+  stage.innerHTML = "";
 
-    if (item.type === "image") {
-      if (item.image) {
-        const img = document.createElement("img");
-        img.className = "fs-img";
-        img.src = item.image;
-        img.alt = "";
-        div.appendChild(img);
-      }
-    } else {
-      const txt = document.createElement("div");
-      txt.className = "fs-text";
-      txt.style.color = item.color || "#ffffff";
-      txt.textContent = item.text || "";
-      div.appendChild(txt);
-    }
-    wrap.appendChild(div);
-  });
+  if (items.length === 1 && singleBlankPhase) {
+    stage.className = "fs-stage blank";
+    stage.style.background = "#000000";
+    return;
+  }
+
+  const item = items[sequenceIndex % items.length];
+  stage.className = "fs-stage";
+
+  if (item.type === "image") {
+    stage.style.background = "#000000";
+    const img = document.createElement("img");
+    img.className = "fs-img";
+    img.src = item.image;
+    img.alt = "";
+    stage.appendChild(img);
+  } else {
+    stage.style.background = item.bgColor || "#000000";
+    const txt = document.createElement("div");
+    txt.className = "fs-text";
+    txt.style.color = item.color || "#ffffff";
+    txt.textContent = item.text || "";
+    stage.appendChild(txt);
+  }
 }
 
 function showFullscreenOverlay(point) {
@@ -407,14 +409,19 @@ function showFullscreenOverlay(point) {
 
   hideFullscreenOverlay();
   currentOverlayPoint = point;
-  renderFullscreenItems(items);
+  sequenceIndex = 0;
+  singleBlankPhase = false;
+  renderSequenceFrame(items);
 
-  if (items.some(it => it.blink)) {
-    blinkInterval = setInterval(() => {
-      blinkPhase = !blinkPhase;
-      renderFullscreenItems(items);
-    }, 500); // 0.5秒間隔
-  }
+  // 0.5秒ごとに順番に切り替え（1件のみの場合は0.5秒表示→0.5秒消灯をループ）
+  sequenceInterval = setInterval(() => {
+    if (items.length === 1) {
+      singleBlankPhase = !singleBlankPhase;
+    } else {
+      sequenceIndex = (sequenceIndex + 1) % items.length;
+    }
+    renderSequenceFrame(items);
+  }, 500);
 
   const hint = document.getElementById("fsHint");
   const mode = point.closeMode || "timer";
@@ -469,28 +476,22 @@ function renderItemEditor() {
     if (it.type === "image") {
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong>画像 #${idx + 1}</strong>
+          <strong>#${idx + 1} 画像（0.5秒表示）</strong>
           <button type="button" class="btn" data-rm="${idx}">削除</button>
         </div>
         <input type="file" accept="image/*" data-file="${idx}" style="margin-top:6px;" />
-        <label style="display:inline-flex; align-items:center; gap:6px; margin-top:6px;">
-          <input type="checkbox" data-blink="${idx}" ${it.blink ? "checked" : ""} /> 0.5秒間隔で点滅
-        </label>
         ${it.image ? `<div style="margin-top:6px;"><img src="${it.image}" style="max-height:90px; background:#000;" /></div>` : ""}
       `;
     } else {
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong>文字 #${idx + 1}</strong>
+          <strong>#${idx + 1} 文字（0.5秒表示）</strong>
           <button type="button" class="btn" data-rm="${idx}">削除</button>
         </div>
         <textarea rows="2" data-text="${idx}" placeholder="表示する文字" style="margin-top:6px;">${it.text || ""}</textarea>
-        <div class="grid3" style="margin-top:6px;">
+        <div class="grid2" style="margin-top:6px;">
           <div><label style="margin:0;">文字色</label><input type="color" data-color="${idx}" value="${it.color || "#ffffff"}" /></div>
           <div><label style="margin:0;">背景色</label><input type="color" data-bg="${idx}" value="${it.bgColor || "#000000"}" /></div>
-          <label style="display:inline-flex; align-items:center; gap:6px; margin-top:18px;">
-            <input type="checkbox" data-blink="${idx}" ${it.blink ? "checked" : ""} /> 0.5秒間隔で点滅
-          </label>
         </div>
       `;
     }
@@ -504,7 +505,6 @@ function renderItemEditor() {
   wrap.querySelectorAll("[data-text]").forEach(el => el.oninput = () => { draftItems[Number(el.dataset.text)].text = el.value; });
   wrap.querySelectorAll("[data-color]").forEach(el => el.oninput = () => { draftItems[Number(el.dataset.color)].color = el.value; });
   wrap.querySelectorAll("[data-bg]").forEach(el => el.oninput = () => { draftItems[Number(el.dataset.bg)].bgColor = el.value; });
-  wrap.querySelectorAll("[data-blink]").forEach(el => el.onchange = () => { draftItems[Number(el.dataset.blink)].blink = el.checked; });
   wrap.querySelectorAll("[data-file]").forEach(el => el.onchange = e => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -518,11 +518,11 @@ function renderItemEditor() {
 }
 
 document.getElementById("btnAddTextItem").onclick = () => {
-  draftItems.push({ type: "text", text: "", color: "#ffffff", bgColor: "#000000", blink: false, image: "" });
+  draftItems.push({ type: "text", text: "", color: "#ffffff", bgColor: "#000000", image: "" });
   renderItemEditor();
 };
 document.getElementById("btnAddImageItem").onclick = () => {
-  draftItems.push({ type: "image", text: "", color: "#ffffff", bgColor: "#000000", blink: false, image: "" });
+  draftItems.push({ type: "image", text: "", color: "#ffffff", bgColor: "#000000", image: "" });
   renderItemEditor();
 };
 
@@ -573,7 +573,7 @@ function clearForm() {
   document.getElementById("pRadius").value = 60;
   document.getElementById("pCloseMode").value = "timer";
   document.getElementById("pCloseSec").value = 5;
-  draftItems = [{ type: "text", text: "", color: "#ffffff", bgColor: "#000000", blink: false, image: "" }];
+  draftItems = [{ type: "text", text: "", color: "#ffffff", bgColor: "#000000", image: "" }];
   renderItemEditor();
   toggleCloseSecInput();
   syncMapFromInputs(false);
