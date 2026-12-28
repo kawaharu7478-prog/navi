@@ -2,8 +2,8 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>運転士支援装置（下部横バー・秒表示対応）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>運転士支援装置（縦画面フィット・最終地点表示）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
@@ -14,16 +14,70 @@
     --side: #23479c;
   }
   * { box-sizing: border-box; font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; }
-  body { margin: 0; background: var(--bg); color: #111; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-  .device { width: 100%; max-width: 920px; background: #2b2d30; padding: 10px; border-radius: 8px; }
-  .screen { display: flex; flex-direction: column; background: var(--panel); border: 2px solid #000; min-height: 500px; overflow: hidden; }
-  .main { display: flex; flex-direction: column; padding: 6px; gap: 6px; flex: 1; }
-  .header-bar { background: #cfd4da; border: 1px solid #888; padding: 6px 10px; font-weight: bold; font-size: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-  .header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .header-controls select { width: auto; padding: 3px 6px; font-size: 0.88rem; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: #111;
+    min-height: 100dvh;
+  }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+  }
+  .device {
+    width: 100%;
+    max-width: 920px;
+    background: #2b2d30;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  .screen {
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 2px solid #000;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    gap: 5px;
+    flex: 1;
+    min-height: 0;
+  }
+  .header-bar {
+    background: #cfd4da;
+    border: 1px solid #888;
+    padding: 5px 8px;
+    font-weight: bold;
+    font-size: 0.92rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .header-controls select { width: auto; max-width: 160px; padding: 3px 6px; font-size: 0.85rem; }
+  #routeTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #gpsStatus { font-size: 0.8rem; }
 
-  /* 4か所固定リスト */
-  .list { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  /* 4か所固定リスト + 省略記号 + 最終地点 */
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    min-height: 0;
+  }
   .row {
     display: flex;
     justify-content: space-between;
@@ -31,9 +85,10 @@
     background: #e6e9ed;
     border: 1px solid #9aa0a6;
     border-radius: 6px;
-    padding: 10px 14px;
-    font-size: 1.15rem;
-    min-height: 58px;
+    padding: 7px 12px;
+    font-size: 1.05rem;
+    flex: 0.85;
+    min-height: 38px;
     cursor: pointer;
   }
   .row.empty { background: #d4d8dd; color: transparent; cursor: default; }
@@ -41,30 +96,57 @@
     background: var(--active);
     color: var(--accent);
     border: 2px solid #000;
-    padding: 18px 16px;
-    min-height: 92px;
-    font-size: 1.85rem;
+    padding: 12px 14px;
+    flex: 1.7;
+    min-height: 76px;
+    font-size: 1.75rem;
     font-weight: 900;
   }
-  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
+  .row.current .time {
+    font-size: 2.15rem;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+  }
+  .row.terminal {
+    background: #cfd5dc;
+    border: 1px dashed #6b7280;
+    padding: 5px 12px;
+    flex: 0.65;
+    min-height: 32px;
+    font-size: 0.92rem;
+    color: #1f2937;
+  }
+  .ellipsis-row {
+    text-align: center;
+    font-weight: 900;
+    font-size: 1rem;
+    line-height: 1;
+    letter-spacing: 0.35em;
+    color: #374151;
+    padding: 1px 0;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
   .row .time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
-  /* 下部横バー（青）：現在時刻・ダイヤ番号・音・輝・メニュー */
+  /* 下部横バー（青）：現在時刻（特大）・ダイヤ番号・音・輝・メニュー */
   .bottom-bar {
     background: var(--side);
     color: #fff;
-    padding: 8px 12px;
+    padding: 7px 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     border-top: 2px solid #000;
     flex-wrap: wrap;
+    flex-shrink: 0;
   }
   .bottom-info {
     display: flex;
     align-items: baseline;
-    gap: 18px;
+    gap: 14px;
     flex-wrap: wrap;
   }
   .bottom-clock {
@@ -75,8 +157,8 @@
     display: inline-flex;
     align-items: baseline;
   }
-  .clock-hm { font-size: 2.3rem; }
-  .clock-sec { font-size: 1.45rem; margin-left: 2px; opacity: 0.92; }
+  .clock-hm { font-size: 3.1rem; letter-spacing: 0.02em; }
+  .clock-sec { font-size: 1.85rem; margin-left: 2px; opacity: 0.92; }
   .bottom-dia {
     font-size: 1.15rem;
     font-weight: bold;
@@ -86,10 +168,10 @@
   .bottom-btns {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 14px; font-weight: bold; cursor: pointer; font-size: 0.92rem; background: #e9ecef; }
+  .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 12px; font-weight: bold; cursor: pointer; font-size: 0.9rem; background: #e9ecef; }
   .btn-cyan { background: #8be9f5; color: #000; }
   .btn-yellow { background: #ffe45e; color: #000; }
   .btn-green { background: #7be07b; color: #000; }
@@ -131,10 +213,16 @@
   .item-card { background: #f9fafb; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-top: 8px; }
   .point-item, .trip-item, .audio-item { background: #fff; border: 1px solid #ccc; padding: 8px; border-radius: 6px; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .dimmed { filter: brightness(0.35); }
+
+  @media (min-width: 768px) {
+    body { align-items: center; }
+    .device { min-height: 540px; max-height: 94dvh; padding: 10px; border-radius: 8px; }
+  }
   @media (max-width: 640px) {
-    .row.current { font-size: 1.45rem; min-height: 78px; }
-    .clock-hm { font-size: 1.75rem; }
-    .clock-sec { font-size: 1.15rem; }
+    .row.current { font-size: 1.45rem; }
+    .row.current .time { font-size: 1.85rem; }
+    .clock-hm { font-size: 2.55rem; }
+    .clock-sec { font-size: 1.5rem; }
     .bottom-info { gap: 10px; }
     .btn { padding: 7px 10px; font-size: 0.85rem; }
     .grid2, .grid3 { grid-template-columns: 1fr; }
@@ -154,7 +242,7 @@
         <span id="gpsStatus">GPS: 待機中</span>
       </div>
 
-      <!-- 4か所表示（通り過ぎた1件 / 次地点 / 次々地点 / 次々々地点） -->
+      <!-- 4か所表示 + ･･･ + 最終地点 -->
       <div class="list" id="pointList"></div>
     </div>
 
@@ -335,7 +423,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const STORAGE_KEY = "driver_assist_data_v6";
+const STORAGE_KEY = "driver_assist_data_v7";
 
 function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
   return {
@@ -349,7 +437,8 @@ function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
       { id: "1", name: "広島駅B7", time: "15:59", lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [{ type: "text", text: "発車確認", color: "#ffe45e", bgColor: "#111111", image: "" }] },
       { id: "2", name: "稲荷町",   time: "16:01", lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 30, closeMode: "tap",   closeSec: 5, audioId: "", items: [{ type: "text", text: "分岐器注意", color: "#ffffff", bgColor: "#991b1b", image: "" }] },
       { id: "3", name: "銀山町",   time: "16:02", lat: 34.3948, lng: 132.4633, tLat: 34.3948, tLng: 132.4633, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] },
-      { id: "4", name: "八丁堀",   time: "16:05", lat: 34.3947, lng: 132.4601, tLat: 34.3947, tLng: 132.4601, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] }
+      { id: "4", name: "八丁堀",   time: "16:05", lat: 34.3947, lng: 132.4601, tLat: 34.3947, tLng: 132.4601, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] },
+      { id: "5", name: "紙屋町",   time: "16:07", lat: 34.3955, lng: 132.4580, tLat: 34.3955, tLng: 132.4580, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] }
     ]
   };
 }
@@ -658,6 +747,27 @@ function render() {
     }
     listEl.appendChild(div);
   });
+
+  // 次々々地点の下に「･･･」と最終地点を表示
+  const lastIdx = pts.length - 1;
+  if (lastIdx > currentIndex + 2) {
+    const dots = document.createElement("div");
+    dots.className = "ellipsis-row";
+    dots.textContent = "･･･";
+    listEl.appendChild(dots);
+
+    const lastPt = pts[lastIdx];
+    const term = document.createElement("div");
+    term.className = "row terminal";
+    term.innerHTML = `<span class="name">終 ${lastPt.name}</span><span class="time">${lastPt.time}</span>`;
+    term.onclick = () => {
+      unlockAudio();
+      currentIndex = lastIdx;
+      hasEnteredCurrentCircle = false;
+      render();
+    };
+    listEl.appendChild(term);
+  }
 }
 
 function renderItemEditor() {
