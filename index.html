@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>運転士支援装置（現在地に戻す対応）</title>
+<title>運転士支援装置（音なし既定・白背景黒文字）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
@@ -318,7 +318,7 @@
     </details>
 
     <details class="acc">
-      <summary>GitHub 音声ファイル管理</summary>
+      <summary>GitHub 音声ファイル管理（デフォルトは音なし）</summary>
       <div class="acc-body">
         <div class="grid2">
           <div>
@@ -333,7 +333,7 @@
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center;">
           <button type="button" class="btn btn-cyan" id="btnFetchGhAudio">GitHubから一覧取得</button>
           <label style="display:inline-flex; align-items:center; gap:6px; margin:0;">
-            <input type="checkbox" id="editSoundEnabled" checked /> 表示時に音を鳴らす
+            <input type="checkbox" id="editSoundEnabled" /> 表示時にサウンドを鳴らす
           </label>
           <button type="button" class="btn btn-cyan" id="btnTestSound">音テスト</button>
         </div>
@@ -347,9 +347,9 @@
             <input id="newAudioUrl" placeholder="./sounds/chime.mp3" />
           </div>
         </div>
-        <button type="button" class="btn btn-green" id="btnAddAudio" style="margin-top:6px;">音声をリストに追加</button>
+        <button type="button" class="btn btn-green" id="btnAddAudio" style="margin-top:6px;">サウンドを追加</button>
         <div style="margin-top:8px;">
-          <label style="margin:0;">行程の既定音声</label>
+          <label style="margin:0;">行程の既定サウンド</label>
           <select id="editDefaultAudio"></select>
         </div>
         <div id="audioList"></div>
@@ -364,7 +364,7 @@
           <div><label>地点名</label><input id="pName" placeholder="紙屋町" /></div>
           <div><label>時刻（例: 16:07）</label><input id="pTime" placeholder="16:07" /></div>
           <div><label>表示半径 (m)</label><input id="pRadius" type="number" min="5" value="30" /></div>
-          <div><label>地点の再生音声</label><select id="pAudioId"></select></div>
+          <div><label>地点の再生サウンド</label><select id="pAudioId"></select></div>
           <div><label>地点 緯度（青ピン）</label><input id="pLat" type="number" step="any" /></div>
           <div><label>地点 経度（青ピン）</label><input id="pLng" type="number" step="any" /></div>
           <div><label>表示させる位置 緯度（赤ピン）</label><input id="tLat" type="number" step="any" /></div>
@@ -425,7 +425,9 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const STORAGE_KEY = "driver_assist_data_v8";
+const STORAGE_KEY = "driver_assist_data_v9";
+const DEFAULT_TEXT_COLOR = "#000000";
+const DEFAULT_BG_COLOR = "#ffffff";
 
 function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
   return {
@@ -433,11 +435,11 @@ function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
     tripName: name,
     routeName: "横川：広島駅B7-祇園大",
     diagramNo: "122010",
-    soundEnabled: true,
+    soundEnabled: false,
     defaultAudioId: "",
     points: [
-      { id: "1", name: "広島駅B7", time: "15:59", lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [{ type: "text", text: "発車確認", color: "#ffe45e", bgColor: "#111111", image: "" }] },
-      { id: "2", name: "稲荷町",   time: "16:01", lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 30, closeMode: "tap",   closeSec: 5, audioId: "", items: [{ type: "text", text: "分岐器注意", color: "#ffffff", bgColor: "#991b1b", image: "" }] },
+      { id: "1", name: "広島駅B7", time: "15:59", lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [{ type: "text", text: "発車確認", color: DEFAULT_TEXT_COLOR, bgColor: DEFAULT_BG_COLOR, image: "" }] },
+      { id: "2", name: "稲荷町",   time: "16:01", lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 30, closeMode: "tap",   closeSec: 5, audioId: "", items: [{ type: "text", text: "分岐器注意", color: DEFAULT_TEXT_COLOR, bgColor: DEFAULT_BG_COLOR, image: "" }] },
       { id: "3", name: "銀山町",   time: "16:02", lat: 34.3948, lng: 132.4633, tLat: 34.3948, tLng: 132.4633, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] },
       { id: "4", name: "八丁堀",   time: "16:05", lat: 34.3947, lng: 132.4601, tLat: 34.3947, tLng: 132.4601, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] },
       { id: "5", name: "紙屋町",   time: "16:07", lat: 34.3955, lng: 132.4580, tLat: 34.3955, tLng: 132.4580, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] }
@@ -477,36 +479,24 @@ function unlockAudio() {
   } catch (_) {}
 }
 
-function playSynthBeep() {
-  unlockAudio();
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
-  [880, 1174.66].forEach((freq, i) => {
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(freq, now + i * 0.14);
-    gain.gain.setValueAtTime(0.001, now + i * 0.14);
-    gain.gain.exponentialRampToValueAtTime(0.22, now + i * 0.14 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.25);
-    osc.connect(gain); gain.connect(audioCtx.destination);
-    osc.start(now + i * 0.14); osc.stop(now + i * 0.14 + 0.26);
-  });
+function findAudioById(audioId) {
+  if (!audioId || audioId === "none") return null;
+  return state.audioLibrary.find(a => a.id === audioId) || null;
 }
 
-function findAudioById(audioId) { return state.audioLibrary.find(a => a.id === audioId) || null; }
-
-function playAlertSound(pointAudioId = "") {
+function playAlertSound(pointAudioId = "", force = false) {
   const trip = getCurrentTrip();
-  if (!trip.soundEnabled) return;
+  if (!force && !trip.soundEnabled) return;
   if (currentAudioElement) { currentAudioElement.pause(); currentAudioElement.currentTime = 0; }
+  if (pointAudioId === "none") return;
   const target = findAudioById(pointAudioId) || findAudioById(trip.defaultAudioId);
-  if (target && target.url) {
-    currentAudioElement = new Audio(target.url);
-    currentAudioElement.play().catch(() => playSynthBeep());
-  } else {
-    playSynthBeep();
+  if (!target || !target.url) {
+    if (force) alert("サウンドが追加されていません。先にサウンドを追加してください。");
+    return;
   }
+  unlockAudio();
+  currentAudioElement = new Audio(target.url);
+  currentAudioElement.play().catch(() => {});
 }
 
 function initMap() {
@@ -621,8 +611,8 @@ function renderSequenceFrame(items) {
     const img = document.createElement("img"); img.className = "fs-img"; img.src = item.image; img.alt = "";
     stage.appendChild(img);
   } else {
-    stage.style.background = item.bgColor || "#000000";
-    const txt = document.createElement("div"); txt.className = "fs-text"; txt.style.color = item.color || "#ffffff"; txt.textContent = item.text || "";
+    stage.style.background = item.bgColor || DEFAULT_BG_COLOR;
+    const txt = document.createElement("div"); txt.className = "fs-text"; txt.style.color = item.color || DEFAULT_TEXT_COLOR; txt.textContent = item.text || "";
     stage.appendChild(txt);
   }
 }
@@ -671,19 +661,23 @@ function renderTripSelectors() {
 
 function renderAudioSelectors() {
   const trip = getCurrentTrip();
-  const baseOpts = `<option value="">（内蔵チャイム音）</option>`;
+  const noneOpt = `<option value="">音なし</option>`;
   const libOpts = state.audioLibrary.map(a => `<option value="${a.id}">${a.label || a.url}</option>`).join("");
+
   const defSel = document.getElementById("editDefaultAudio");
-  defSel.innerHTML = baseOpts + libOpts;
-  defSel.value = trip.defaultAudioId || "";
+  defSel.innerHTML = noneOpt + libOpts;
+  defSel.value = findAudioById(trip.defaultAudioId) ? trip.defaultAudioId : "";
 
   const ptSel = document.getElementById("pAudioId");
   const prevPtAudio = ptSel.value;
-  ptSel.innerHTML = `<option value="">（行程の既定音声を使用）</option>` + libOpts;
-  ptSel.value = prevPtAudio || "";
+  ptSel.innerHTML = `<option value="">音なし（既定を使用しない）</option>` + libOpts;
+  ptSel.value = findAudioById(prevPtAudio) ? prevPtAudio : "";
 
   const listWrap = document.getElementById("audioList");
   listWrap.innerHTML = "";
+  if (!state.audioLibrary.length) {
+    listWrap.innerHTML = `<p style="margin:6px 0 0; font-size:0.85rem; color:#4b5563;">サウンド未登録（音なし）。必要な場合のみ上から追加してください。</p>`;
+  }
   state.audioLibrary.forEach(a => {
     const row = document.createElement("div");
     row.className = "audio-item";
@@ -700,6 +694,7 @@ function renderAudioSelectors() {
   });
   listWrap.querySelectorAll("[data-del-audio]").forEach(b => b.onclick = () => {
     state.audioLibrary = state.audioLibrary.filter(x => x.id !== b.dataset.delAudio);
+    if (trip.defaultAudioId === b.dataset.delAudio) trip.defaultAudioId = "";
     saveState(); renderAudioSelectors();
   });
 }
@@ -812,8 +807,8 @@ function renderItemEditor() {
       card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 文字（0.5秒表示）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
         <textarea rows="2" data-text="${idx}" placeholder="表示する文字" style="margin-top:6px;">${it.text || ""}</textarea>
         <div class="grid2" style="margin-top:6px;">
-          <div><label style="margin:0;">文字色</label><input type="color" data-color="${idx}" value="${it.color || "#ffffff"}" /></div>
-          <div><label style="margin:0;">背景色</label><input type="color" data-bg="${idx}" value="${it.bgColor || "#000000"}" /></div>
+          <div><label style="margin:0;">文字色</label><input type="color" data-color="${idx}" value="${it.color || DEFAULT_TEXT_COLOR}" /></div>
+          <div><label style="margin:0;">背景色</label><input type="color" data-bg="${idx}" value="${it.bgColor || DEFAULT_BG_COLOR}" /></div>
         </div>`;
     }
     wrap.appendChild(card);
@@ -831,8 +826,14 @@ function renderItemEditor() {
   });
 }
 
-document.getElementById("btnAddTextItem").onclick = () => { draftItems.push({ type: "text", text: "", color: "#ffffff", bgColor: "#000000", image: "" }); renderItemEditor(); };
-document.getElementById("btnAddImageItem").onclick = () => { draftItems.push({ type: "image", text: "", color: "#ffffff", bgColor: "#000000", image: "" }); renderItemEditor(); };
+document.getElementById("btnAddTextItem").onclick = () => {
+  draftItems.push({ type: "text", text: "", color: DEFAULT_TEXT_COLOR, bgColor: DEFAULT_BG_COLOR, image: "" });
+  renderItemEditor();
+};
+document.getElementById("btnAddImageItem").onclick = () => {
+  draftItems.push({ type: "image", text: "", color: DEFAULT_TEXT_COLOR, bgColor: DEFAULT_BG_COLOR, image: "" });
+  renderItemEditor();
+};
 
 function renderSavedList() {
   const trip = getCurrentTrip();
@@ -840,7 +841,7 @@ function renderSavedList() {
   wrap.innerHTML = "";
   trip.points.forEach((p, i) => {
     const closeLabel = (p.closeMode || "timer") === "timer" ? `${p.closeSec || 5}秒消去` : "タップ消去";
-    const audioName = findAudioById(p.audioId)?.label || "既定音声";
+    const audioName = findAudioById(p.audioId)?.label || "音なし";
     const item = document.createElement("div");
     item.className = "point-item";
     item.innerHTML = `<div><strong>${i + 1}. ${p.name}</strong> (${p.time})<br><small>半径${p.radius || 30}m / 要素${(p.items || []).length}件 / ${closeLabel} / 音:${audioName}</small></div>
@@ -865,7 +866,7 @@ function loadPointToForm(id) {
   document.getElementById("pCloseMode").value = p.closeMode || "timer";
   document.getElementById("pCloseSec").value = p.closeSec ?? 5;
   renderAudioSelectors();
-  document.getElementById("pAudioId").value = p.audioId || "";
+  document.getElementById("pAudioId").value = findAudioById(p.audioId) ? p.audioId : "";
   draftItems = JSON.parse(JSON.stringify(p.items || []));
   renderItemEditor(); toggleCloseSecInput(); syncMapFromInputs(true);
 }
@@ -876,7 +877,7 @@ function clearForm() {
   document.getElementById("pCloseMode").value = "timer";
   document.getElementById("pCloseSec").value = 5;
   document.getElementById("pAudioId").value = "";
-  draftItems = [{ type: "text", text: "", color: "#ffffff", bgColor: "#000000", image: "" }];
+  draftItems = [{ type: "text", text: "", color: DEFAULT_TEXT_COLOR, bgColor: DEFAULT_BG_COLOR, image: "" }];
   renderItemEditor(); toggleCloseSecInput(); syncMapFromInputs(false);
 }
 
@@ -942,7 +943,12 @@ document.getElementById("btnAddAudio").onclick = () => {
   const label = document.getElementById("newAudioLabel").value.trim();
   const url = document.getElementById("newAudioUrl").value.trim();
   if (!url) return alert("音声URLを入力してください");
-  state.audioLibrary.push({ id: "aud-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5), label: label || url.split("/").pop(), url });
+  const trip = getCurrentTrip();
+  const newId = "aud-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5);
+  state.audioLibrary.push({ id: newId, label: label || url.split("/").pop(), url });
+  trip.soundEnabled = true;
+  if (!trip.defaultAudioId) trip.defaultAudioId = newId;
+  document.getElementById("editSoundEnabled").checked = true;
   document.getElementById("newAudioLabel").value = ""; document.getElementById("newAudioUrl").value = "";
   saveState(); renderAudioSelectors();
 };
@@ -1023,8 +1029,7 @@ document.getElementById("btnSavePoint").onclick = () => {
 };
 
 document.getElementById("btnTestSound").onclick = () => {
-  const trip = getCurrentTrip(); const prev = trip.soundEnabled; trip.soundEnabled = true;
-  playAlertSound(document.getElementById("editDefaultAudio").value); trip.soundEnabled = prev;
+  playAlertSound(document.getElementById("editDefaultAudio").value, true);
 };
 document.getElementById("btnClearForm").onclick = clearForm;
 document.getElementById("btnEdit").onclick = () => { unlockAudio(); hideFullscreenOverlay(); document.getElementById("editModal").classList.add("open"); syncEditFormFromTrip(); };
