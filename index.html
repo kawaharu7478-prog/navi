@@ -3,33 +3,69 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>運転士支援装置（折りたたみ編集・PC/スマホ共有対応）</title>
+<title>運転士支援装置（4行進行・30m通過判定）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
     --bg: #111;
     --panel: #d9dde2;
-    --active: #232528;
+    --active: #1d1f22;
     --accent: #f5c242;
     --side: #23479c;
   }
   * { box-sizing: border-box; font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; }
   body { margin: 0; background: var(--bg); color: #111; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
   .device { width: 100%; max-width: 920px; background: #2b2d30; padding: 10px; border-radius: 8px; }
-  .screen { display: grid; grid-template-columns: 1fr 158px; background: var(--panel); border: 2px solid #000; min-height: 460px; }
+  .screen { display: grid; grid-template-columns: 1fr 148px; background: var(--panel); border: 2px solid #000; min-height: 500px; }
   .main { display: flex; flex-direction: column; padding: 6px; gap: 6px; }
   .header-bar { background: #cfd4da; border: 1px solid #888; padding: 6px 10px; font-weight: bold; font-size: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
   .header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .header-controls select { width: auto; padding: 3px 6px; font-size: 0.88rem; }
-  .list { display: flex; flex-direction: column; gap: 5px; }
-  .row { display: grid; grid-template-columns: 64px 1fr 90px; align-items: center; background: #e6e9ed; border: 1px solid #9aa0a6; border-radius: 6px; padding: 10px 12px; font-size: 1.2rem; cursor: pointer; }
-  .row.active { background: var(--active); color: #fff; border-color: #000; }
-  .row.active .name, .row.active .time { color: var(--accent); font-weight: bold; }
-  .side { background: var(--side); color: #fff; padding: 8px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
-  .clock { font-size: 1.8rem; font-weight: bold; line-height: 1.1; }
-  .dia { font-size: 1.2rem; font-weight: bold; margin-top: 4px; }
+
+  /* 4か所固定リスト */
+  .list { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #e6e9ed;
+    border: 1px solid #9aa0a6;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 1.15rem;
+    min-height: 58px;
+    cursor: pointer;
+  }
+  .row.empty { background: #d4d8dd; color: transparent; cursor: default; }
+  .row.current {
+    background: var(--active);
+    color: var(--accent);
+    border: 2px solid #000;
+    padding: 18px 16px;
+    min-height: 92px;
+    font-size: 1.85rem;
+    font-weight: 900;
+  }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
+  .row .time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+  /* 地点欄の下：現在時刻＆ダイヤ番号 */
+  .bottom-bar {
+    background: #1b2432;
+    color: #fff;
+    border-radius: 6px;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .bottom-clock { font-size: 2.3rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; }
+  .bottom-dia { font-size: 1.15rem; font-weight: bold; color: var(--accent); font-variant-numeric: tabular-nums; }
+
+  .side { background: var(--side); color: #fff; padding: 8px; display: flex; flex-direction: column; justify-content: flex-end; }
   .side-btns { display: flex; flex-direction: column; gap: 8px; }
-  .btn { border: 1px solid #000; border-radius: 4px; padding: 7px 10px; font-weight: bold; cursor: pointer; font-size: 0.88rem; background: #e9ecef; }
+  .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 10px; font-weight: bold; cursor: pointer; font-size: 0.9rem; background: #e9ecef; }
   .btn-cyan { background: #8be9f5; color: #000; }
   .btn-yellow { background: #ffe45e; color: #000; }
   .btn-green { background: #7be07b; color: #000; }
@@ -58,7 +94,6 @@
   input[type="color"] { height: 36px; padding: 2px; }
   input[type="checkbox"] { width: auto; }
 
-  /* 折りたたみパネル */
   details.acc { background: #fff; border: 1px solid #b8bec6; border-radius: 6px; margin-top: 10px; overflow: hidden; }
   details.acc summary { padding: 10px 12px; font-weight: bold; background: #e6eaef; cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; user-select: none; }
   details.acc summary::-webkit-details-marker { display: none; }
@@ -73,8 +108,9 @@
   .point-item, .trip-item, .audio-item { background: #fff; border: 1px solid #ccc; padding: 8px; border-radius: 6px; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .dimmed { filter: brightness(0.35); }
   @media (max-width: 640px) {
-    .screen { grid-template-columns: 1fr 108px; }
-    .row { font-size: 1rem; padding: 8px; }
+    .screen { grid-template-columns: 1fr 104px; }
+    .row.current { font-size: 1.45rem; min-height: 78px; }
+    .bottom-clock { font-size: 1.8rem; }
     .grid2, .grid3 { grid-template-columns: 1fr; }
     #pickerMap { height: 210px; }
   }
@@ -91,15 +127,18 @@
         </div>
         <span id="gpsStatus">GPS: 待機中</span>
       </div>
+
+      <!-- 4か所表示（通り過ぎた1件 / 次地点 / 次々地点 / 次々々地点） -->
       <div class="list" id="pointList"></div>
-    </div>
-    <div class="side">
-      <div>
-        <div style="font-size:0.75rem;">現在時刻</div>
-        <div class="clock" id="clock">--:--</div>
-        <div style="font-size:0.75rem; margin-top:10px;">ダイヤ運行</div>
-        <div class="dia" id="diaNo">122010</div>
+
+      <!-- 地点欄の下：現在時刻（大）＆ ダイヤ番号 -->
+      <div class="bottom-bar">
+        <div class="bottom-clock" id="clock">--:--</div>
+        <div class="bottom-dia">ダイヤ <span id="diaNo">122010</span></div>
       </div>
+    </div>
+
+    <div class="side">
       <div class="side-btns">
         <button class="btn btn-cyan" id="btnDim">音・輝</button>
         <button class="btn btn-yellow" id="btnEdit">メニュー</button>
@@ -120,13 +159,11 @@
   <div class="modal-box">
     <h3 style="margin:0 0 6px;">編集画面（必要な項目を開いて編集）</h3>
 
-    <!-- 基本情報（常時表示） -->
     <div class="grid2">
       <div><label>路線名</label><input id="editRoute" /></div>
       <div><label>ダイヤ番号</label><input id="editDia" /></div>
     </div>
 
-    <!-- ① データ保存・PC／スマホ共有 -->
     <details class="acc">
       <summary>データ保存・PC／スマホ共有（書き出し／読み込み）</summary>
       <div class="acc-body">
@@ -142,7 +179,6 @@
       </div>
     </details>
 
-    <!-- ② 行程の作成・呼び出し -->
     <details class="acc">
       <summary>行程の作成・呼び出し</summary>
       <div class="acc-body">
@@ -165,7 +201,6 @@
       </div>
     </details>
 
-    <!-- ③ GitHub 音声ファイル管理（必要な時だけ開く） -->
     <details class="acc">
       <summary>GitHub 音声ファイル管理</summary>
       <div class="acc-body">
@@ -205,16 +240,15 @@
       </div>
     </details>
 
-    <!-- ④ 地点の追加 / 更新（地図ピッカー含む） -->
     <details class="acc" id="pointEditorAcc" open>
       <summary>地点の追加 / 更新（地図ピッカー・表示要素）</summary>
       <div class="acc-body">
         <input type="hidden" id="editId" />
         <div class="grid2">
-          <div><label>番号（例: 001）</label><input id="pCode" placeholder="005" /></div>
           <div><label>地点名</label><input id="pName" placeholder="紙屋町" /></div>
           <div><label>時刻（例: 16:07）</label><input id="pTime" placeholder="16:07" /></div>
-          <div><label>表示半径 (m)</label><input id="pRadius" type="number" min="10" value="60" /></div>
+          <div><label>表示半径 (m)</label><input id="pRadius" type="number" min="5" value="30" /></div>
+          <div><label>地点の再生音声</label><select id="pAudioId"></select></div>
           <div><label>地点 緯度（青ピン）</label><input id="pLat" type="number" step="any" /></div>
           <div><label>地点 経度（青ピン）</label><input id="pLng" type="number" step="any" /></div>
           <div><label>表示させる位置 緯度（赤ピン）</label><input id="tLat" type="number" step="any" /></div>
@@ -230,7 +264,7 @@
         </div>
         <div id="pickerMap"></div>
 
-        <div class="grid3" style="margin-top:8px;">
+        <div class="grid2" style="margin-top:8px;">
           <div>
             <label>表示を消すタイミング</label>
             <select id="pCloseMode">
@@ -241,10 +275,6 @@
           <div id="closeSecWrap">
             <label>自動で消えるまでの秒数</label>
             <input id="pCloseSec" type="number" min="1" value="5" />
-          </div>
-          <div>
-            <label>地点の再生音声</label>
-            <select id="pAudioId"></select>
           </div>
         </div>
 
@@ -264,7 +294,6 @@
       </div>
     </details>
 
-    <!-- ⑤ 登録済み地点一覧 -->
     <details class="acc">
       <summary>登録済み地点一覧</summary>
       <div class="acc-body">
@@ -280,7 +309,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const STORAGE_KEY = "driver_assist_data_v5";
+const STORAGE_KEY = "driver_assist_data_v6";
 
 function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
   return {
@@ -291,23 +320,10 @@ function createDefaultTrip(name = "横川：広島駅B7-祇園大") {
     soundEnabled: true,
     defaultAudioId: "",
     points: [
-      {
-        id: "1", code: "001", name: "広島駅B7", time: "15:59",
-        lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 50,
-        closeMode: "timer", closeSec: 5, audioId: "",
-        items: [
-          { type: "text", text: "発車確認", color: "#ffe45e", bgColor: "#111111", image: "" },
-          { type: "text", text: "指差喚呼", color: "#ffffff", bgColor: "#991b1b", image: "" }
-        ]
-      },
-      {
-        id: "2", code: "002", name: "稲荷町", time: "16:01",
-        lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 50,
-        closeMode: "tap", closeSec: 5, audioId: "",
-        items: [
-          { type: "text", text: "分岐器注意", color: "#ffffff", bgColor: "#991b1b", image: "" }
-        ]
-      }
+      { id: "1", name: "広島駅B7", time: "15:59", lat: 34.3977, lng: 132.4755, tLat: 34.3977, tLng: 132.4755, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [{ type: "text", text: "発車確認", color: "#ffe45e", bgColor: "#111111", image: "" }] },
+      { id: "2", name: "稲荷町",   time: "16:01", lat: 34.3956, lng: 132.4678, tLat: 34.3956, tLng: 132.4678, radius: 30, closeMode: "tap",   closeSec: 5, audioId: "", items: [{ type: "text", text: "分岐器注意", color: "#ffffff", bgColor: "#991b1b", image: "" }] },
+      { id: "3", name: "銀山町",   time: "16:02", lat: 34.3948, lng: 132.4633, tLat: 34.3948, tLng: 132.4633, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] },
+      { id: "4", name: "八丁堀",   time: "16:05", lat: 34.3947, lng: 132.4601, tLat: 34.3947, tLng: 132.4601, radius: 30, closeMode: "timer", closeSec: 5, audioId: "", items: [] }
     ]
   };
 }
@@ -316,30 +332,20 @@ function loadInitialState() {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
   if (saved && Array.isArray(saved.trips) && saved.trips.length) return saved;
   const initialTrip = createDefaultTrip("横川：広島駅B7-祇園大");
-  return {
-    activeTripId: initialTrip.id,
-    ghRepo: "",
-    ghAudioDir: "sounds",
-    audioLibrary: [],
-    trips: [initialTrip]
-  };
+  return { activeTripId: initialTrip.id, ghRepo: "", ghAudioDir: "sounds", audioLibrary: [], trips: [initialTrip] };
 }
 
 let state = loadInitialState();
-function getCurrentTrip() {
-  return state.trips.find(t => t.id === state.activeTripId) || state.trips[0];
-}
+function getCurrentTrip() { return state.trips.find(t => t.id === state.activeTripId) || state.trips[0]; }
 
-let activeId = getCurrentTrip().points[1]?.id || getCurrentTrip().points[0]?.id || null;
+// currentIndex = 2段目（次地点・黒背景）のインデックス
+let currentIndex = Math.min(1, Math.max(0, getCurrentTrip().points.length - 1));
+let hasEnteredCurrentCircle = false;
+
 let draftItems = [];
-let overlayTimer = null;
-let overlayCountdownInterval = null;
-let sequenceInterval = null;
-let sequenceIndex = 0;
-let singleBlankPhase = false;
-let currentOverlayPoint = null;
-let audioCtx = null;
-let currentAudioElement = null;
+let overlayTimer = null, overlayCountdownInterval = null, sequenceInterval = null;
+let sequenceIndex = 0, singleBlankPhase = false, currentOverlayPoint = null;
+let audioCtx = null, currentAudioElement = null;
 let map = null, pointMarker = null, triggerMarker = null, triggerCircle = null;
 
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
@@ -366,16 +372,12 @@ function playSynthBeep() {
     gain.gain.setValueAtTime(0.001, now + i * 0.14);
     gain.gain.exponentialRampToValueAtTime(0.22, now + i * 0.14 + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.25);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(now + i * 0.14);
-    osc.stop(now + i * 0.14 + 0.26);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now + i * 0.14); osc.stop(now + i * 0.14 + 0.26);
   });
 }
 
-function findAudioById(audioId) {
-  return state.audioLibrary.find(a => a.id === audioId) || null;
-}
+function findAudioById(audioId) { return state.audioLibrary.find(a => a.id === audioId) || null; }
 
 function playAlertSound(pointAudioId = "") {
   const trip = getCurrentTrip();
@@ -392,17 +394,11 @@ function playAlertSound(pointAudioId = "") {
 
 function initMap() {
   const trip = getCurrentTrip();
-  if (map) {
-    setTimeout(() => map.invalidateSize(), 120);
-    syncMapFromInputs(true);
-    return;
-  }
+  if (map) { setTimeout(() => map.invalidateSize(), 120); syncMapFromInputs(true); return; }
   const initLat = trip.points[0]?.lat || 34.3956;
   const initLng = trip.points[0]?.lng || 132.4678;
   map = L.map("pickerMap").setView([initLat, initLng], 15);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "&copy; OpenStreetMap"
-  }).addTo(map);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
   map.on("click", (e) => {
     const lat = Number(e.latlng.lat.toFixed(6));
     const lng = Number(e.latlng.lng.toFixed(6));
@@ -415,7 +411,6 @@ function initMap() {
   syncMapFromInputs(true);
 }
 
-// 折りたたみを開いた時に地図サイズを再計算
 document.getElementById("pointEditorAcc").addEventListener("toggle", (e) => {
   if (e.target.open && map) setTimeout(() => map.invalidateSize(), 120);
 });
@@ -426,7 +421,7 @@ function syncMapFromInputs(pan = false) {
   const pLng = parseFloat(document.getElementById("pLng").value);
   const tLat = parseFloat(document.getElementById("tLat").value);
   const tLng = parseFloat(document.getElementById("tLng").value);
-  const radius = Math.max(10, Number(document.getElementById("pRadius").value) || 60);
+  const radius = Math.max(5, Number(document.getElementById("pRadius").value) || 30);
 
   if (!Number.isNaN(pLat) && !Number.isNaN(pLng)) {
     if (!pointMarker) pointMarker = L.circleMarker([pLat, pLng], { radius: 8, color: "#0b57d0", fillColor: "#4285f4", fillOpacity: 0.9, weight: 2 }).addTo(map);
@@ -475,22 +470,16 @@ function hideFullscreenOverlay() {
 function renderSequenceFrame(items) {
   const stage = document.getElementById("fsStage");
   stage.innerHTML = "";
-  if (items.length === 1 && singleBlankPhase) {
-    stage.className = "fs-stage blank";
-    stage.style.background = "#000000";
-    return;
-  }
+  if (items.length === 1 && singleBlankPhase) { stage.className = "fs-stage blank"; stage.style.background = "#000000"; return; }
   const item = items[sequenceIndex % items.length];
   stage.className = "fs-stage";
   if (item.type === "image") {
     stage.style.background = "#000000";
-    const img = document.createElement("img");
-    img.className = "fs-img"; img.src = item.image; img.alt = "";
+    const img = document.createElement("img"); img.className = "fs-img"; img.src = item.image; img.alt = "";
     stage.appendChild(img);
   } else {
     stage.style.background = item.bgColor || "#000000";
-    const txt = document.createElement("div");
-    txt.className = "fs-text"; txt.style.color = item.color || "#ffffff"; txt.textContent = item.text || "";
+    const txt = document.createElement("div"); txt.className = "fs-text"; txt.style.color = item.color || "#ffffff"; txt.textContent = item.text || "";
     stage.appendChild(txt);
   }
 }
@@ -555,12 +544,8 @@ function renderAudioSelectors() {
   state.audioLibrary.forEach(a => {
     const row = document.createElement("div");
     row.className = "audio-item";
-    row.innerHTML = `
-      <div><strong>${a.label}</strong><br><small style="word-break:break-all;">${a.url}</small></div>
-      <div style="display:flex; gap:6px;">
-        <button type="button" class="btn btn-cyan" data-play="${a.id}">試聴</button>
-        <button type="button" class="btn" data-del-audio="${a.id}">削除</button>
-      </div>`;
+    row.innerHTML = `<div><strong>${a.label}</strong><br><small style="word-break:break-all;">${a.url}</small></div>
+      <div style="display:flex; gap:6px;"><button type="button" class="btn btn-cyan" data-play="${a.id}">試聴</button><button type="button" class="btn" data-del-audio="${a.id}">削除</button></div>`;
     listWrap.appendChild(row);
   });
   listWrap.querySelectorAll("[data-play]").forEach(b => b.onclick = () => {
@@ -582,22 +567,18 @@ function renderTripList() {
   state.trips.forEach(t => {
     const row = document.createElement("div");
     row.className = "trip-item";
-    row.innerHTML = `
-      <div><strong>${t.tripName || t.routeName}</strong>（ダイヤ: ${t.diagramNo} / ${t.points.length}地点）</div>
+    row.innerHTML = `<div><strong>${t.tripName || t.routeName}</strong>（ダイヤ: ${t.diagramNo} / ${t.points.length}地点）</div>
       <button type="button" class="btn btn-yellow" data-load-trip="${t.id}">呼び出し</button>`;
     wrap.appendChild(row);
   });
-  wrap.querySelectorAll("[data-load-trip]").forEach(b => b.onclick = () => {
-    switchTrip(b.dataset.loadTrip);
-    syncEditFormFromTrip();
-  });
+  wrap.querySelectorAll("[data-load-trip]").forEach(b => b.onclick = () => { switchTrip(b.dataset.loadTrip); syncEditFormFromTrip(); });
 }
 
 function switchTrip(tripId) {
   if (!state.trips.some(t => t.id === tripId)) return;
   state.activeTripId = tripId;
-  const trip = getCurrentTrip();
-  activeId = trip.points[1]?.id || trip.points[0]?.id || null;
+  currentIndex = Math.min(1, Math.max(0, getCurrentTrip().points.length - 1));
+  hasEnteredCurrentCircle = false;
   saveState(); render();
 }
 
@@ -617,13 +598,40 @@ function render() {
   renderTripSelectors();
   document.getElementById("routeTitle").textContent = trip.routeName;
   document.getElementById("diaNo").textContent = trip.diagramNo;
+
+  const pts = trip.points;
+  currentIndex = Math.min(currentIndex, Math.max(0, pts.length - 1));
+
+  // 4行：通り過ぎた1件 / 次地点(黒・黄) / 次々地点 / 次々々地点
+  const slots = [
+    { idx: currentIndex - 1, cls: "passed" },
+    { idx: currentIndex,     cls: "current" },
+    { idx: currentIndex + 1, cls: "next1" },
+    { idx: currentIndex + 2, cls: "next2" }
+  ];
+
   const listEl = document.getElementById("pointList");
   listEl.innerHTML = "";
-  trip.points.forEach(p => {
+  slots.forEach(slot => {
+    const p = pts[slot.idx];
     const div = document.createElement("div");
-    div.className = "row" + (p.id === activeId ? " active" : "");
-    div.innerHTML = `<span>${p.code}</span><span class="name">${p.name}</span><span class="time">${p.time}</span>`;
-    div.onclick = () => { unlockAudio(); activeId = p.id; render(); showFullscreenOverlay(p); };
+    if (!p) {
+      div.className = "row empty";
+      div.innerHTML = `<span class="name">-</span><span class="time"></span>`;
+    } else {
+      div.className = `row ${slot.cls}`;
+      div.innerHTML = `<span class="name">${p.name}</span><span class="time">${p.time}</span>`;
+      div.onclick = () => {
+        unlockAudio();
+        if (slot.cls === "current") {
+          showFullscreenOverlay(p);
+        } else if (slot.idx >= 0 && slot.idx < pts.length) {
+          currentIndex = slot.idx;
+          hasEnteredCurrentCircle = false;
+          render();
+        }
+      };
+    }
     listEl.appendChild(div);
   });
 }
@@ -635,19 +643,11 @@ function renderItemEditor() {
     const card = document.createElement("div");
     card.className = "item-card";
     if (it.type === "image") {
-      card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong>#${idx + 1} 画像（0.5秒表示）</strong>
-          <button type="button" class="btn" data-rm="${idx}">削除</button>
-        </div>
+      card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 画像（0.5秒表示）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
         <input type="file" accept="image/*" data-file="${idx}" style="margin-top:6px;" />
         ${it.image ? `<div style="margin-top:6px;"><img src="${it.image}" style="max-height:90px; background:#000;" /></div>` : ""}`;
     } else {
-      card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong>#${idx + 1} 文字（0.5秒表示）</strong>
-          <button type="button" class="btn" data-rm="${idx}">削除</button>
-        </div>
+      card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><strong>#${idx + 1} 文字（0.5秒表示）</strong><button type="button" class="btn" data-rm="${idx}">削除</button></div>
         <textarea rows="2" data-text="${idx}" placeholder="表示する文字" style="margin-top:6px;">${it.text || ""}</textarea>
         <div class="grid2" style="margin-top:6px;">
           <div><label style="margin:0;">文字色</label><input type="color" data-color="${idx}" value="${it.color || "#ffffff"}" /></div>
@@ -669,50 +669,33 @@ function renderItemEditor() {
   });
 }
 
-document.getElementById("btnAddTextItem").onclick = () => {
-  draftItems.push({ type: "text", text: "", color: "#ffffff", bgColor: "#000000", image: "" });
-  renderItemEditor();
-};
-document.getElementById("btnAddImageItem").onclick = () => {
-  draftItems.push({ type: "image", text: "", color: "#ffffff", bgColor: "#000000", image: "" });
-  renderItemEditor();
-};
+document.getElementById("btnAddTextItem").onclick = () => { draftItems.push({ type: "text", text: "", color: "#ffffff", bgColor: "#000000", image: "" }); renderItemEditor(); };
+document.getElementById("btnAddImageItem").onclick = () => { draftItems.push({ type: "image", text: "", color: "#ffffff", bgColor: "#000000", image: "" }); renderItemEditor(); };
 
 function renderSavedList() {
   const trip = getCurrentTrip();
   const wrap = document.getElementById("savedList");
   wrap.innerHTML = "";
-  trip.points.forEach(p => {
+  trip.points.forEach((p, i) => {
     const closeLabel = (p.closeMode || "timer") === "timer" ? `${p.closeSec || 5}秒消去` : "タップ消去";
     const audioName = findAudioById(p.audioId)?.label || "既定音声";
     const item = document.createElement("div");
     item.className = "point-item";
-    item.innerHTML = `
-      <div><strong>${p.code} ${p.name}</strong> (${p.time})<br><small>要素${(p.items || []).length}件 / ${closeLabel} / 音:${audioName}</small></div>
-      <div style="display:flex; gap:6px;">
-        <button class="btn btn-cyan" data-edit="${p.id}">編集</button>
-        <button class="btn" data-del="${p.id}">削除</button>
-      </div>`;
+    item.innerHTML = `<div><strong>${i + 1}. ${p.name}</strong> (${p.time})<br><small>半径${p.radius || 30}m / 要素${(p.items || []).length}件 / ${closeLabel} / 音:${audioName}</small></div>
+      <div style="display:flex; gap:6px;"><button class="btn btn-cyan" data-edit="${p.id}">編集</button><button class="btn" data-del="${p.id}">削除</button></div>`;
     wrap.appendChild(item);
   });
-  wrap.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
-    document.getElementById("pointEditorAcc").open = true;
-    loadPointToForm(b.dataset.edit);
-  });
-  wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
-    trip.points = trip.points.filter(x => x.id !== b.dataset.del);
-    saveState(); renderSavedList(); render();
-  });
+  wrap.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { document.getElementById("pointEditorAcc").open = true; loadPointToForm(b.dataset.edit); });
+  wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { trip.points = trip.points.filter(x => x.id !== b.dataset.del); saveState(); renderSavedList(); render(); });
 }
 
 function loadPointToForm(id) {
   const p = getCurrentTrip().points.find(x => x.id === id);
   if (!p) return;
   document.getElementById("editId").value = p.id;
-  document.getElementById("pCode").value = p.code;
   document.getElementById("pName").value = p.name;
   document.getElementById("pTime").value = p.time;
-  document.getElementById("pRadius").value = p.radius ?? 60;
+  document.getElementById("pRadius").value = p.radius ?? 30;
   document.getElementById("pLat").value = p.lat ?? "";
   document.getElementById("pLng").value = p.lng ?? "";
   document.getElementById("tLat").value = p.tLat ?? "";
@@ -726,8 +709,8 @@ function loadPointToForm(id) {
 }
 
 function clearForm() {
-  ["editId","pCode","pName","pTime","pLat","pLng","tLat","tLng"].forEach(id => document.getElementById(id).value = "");
-  document.getElementById("pRadius").value = 60;
+  ["editId","pName","pTime","pLat","pLng","tLat","tLng"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("pRadius").value = 30;
   document.getElementById("pCloseMode").value = "timer";
   document.getElementById("pCloseSec").value = 5;
   document.getElementById("pAudioId").value = "";
@@ -735,18 +718,13 @@ function clearForm() {
   renderItemEditor(); toggleCloseSecInput(); syncMapFromInputs(false);
 }
 
-// データ書き出し・読み込み（PC → スマホ共有）
 function applyImportedState(parsed) {
-  if (!parsed || !Array.isArray(parsed.trips) || !parsed.trips.length) {
-    return alert("data.json の形式が正しくありません");
-  }
+  if (!parsed || !Array.isArray(parsed.trips) || !parsed.trips.length) return alert("data.json の形式が正しくありません");
   state = parsed;
   if (!state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = state.trips[0].id;
-  activeId = getCurrentTrip().points[0]?.id || null;
-  saveState();
-  syncEditFormFromTrip();
-  render();
-  alert("データを読み込みました");
+  currentIndex = Math.min(1, Math.max(0, getCurrentTrip().points.length - 1));
+  hasEnteredCurrentCircle = false;
+  saveState(); syncEditFormFromTrip(); render(); alert("データを読み込みました");
 }
 
 document.getElementById("btnExportJson").onclick = () => {
@@ -759,79 +737,53 @@ document.getElementById("btnExportJson").onclick = () => {
   state.ghRepo = document.getElementById("ghRepo").value.trim();
   state.ghAudioDir = (document.getElementById("ghAudioDir").value.trim() || "sounds").replace(/^\/+|\/+$/g, "");
   saveState();
-
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "data.json";
-  a.click();
-  URL.revokeObjectURL(a.href);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "data.json"; a.click(); URL.revokeObjectURL(a.href);
 };
-
 document.getElementById("btnImportJsonBtn").onclick = () => document.getElementById("importJsonFile").click();
 document.getElementById("importJsonFile").onchange = (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
+  const file = e.target.files?.[0]; if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
-    try { applyImportedState(JSON.parse(reader.result)); }
-    catch (err) { alert("JSON解析エラー: " + err.message); }
-  };
-  reader.readAsText(file);
-  e.target.value = "";
+  reader.onload = () => { try { applyImportedState(JSON.parse(reader.result)); } catch (err) { alert("JSON解析エラー: " + err.message); } };
+  reader.readAsText(file); e.target.value = "";
 };
-
 document.getElementById("btnLoadRemoteJson").onclick = async () => {
   try {
     const res = await fetch(`./data.json?t=${Date.now()}`);
     if (!res.ok) throw new Error("HTTP " + res.status);
-    const parsed = await res.json();
-    applyImportedState(parsed);
-  } catch (err) {
-    alert("data.json の読み込みに失敗しました（同じフォルダに data.json があるか確認してください）: " + err.message);
-  }
+    applyImportedState(await res.json());
+  } catch (err) { alert("data.json の読み込みに失敗しました: " + err.message); }
 };
 
-// 行程操作
 document.getElementById("quickTripSelect").onchange = e => switchTrip(e.target.value);
 document.getElementById("editTripSelect").onchange = e => { switchTrip(e.target.value); syncEditFormFromTrip(); };
 document.getElementById("btnNewTrip").onclick = () => {
   const newTrip = createDefaultTrip("新規行程 " + (state.trips.length + 1));
   newTrip.points = [];
-  state.trips.push(newTrip);
-  state.activeTripId = newTrip.id;
-  activeId = null;
+  state.trips.push(newTrip); state.activeTripId = newTrip.id; currentIndex = 0; hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render();
 };
 document.getElementById("btnCloneTrip").onclick = () => {
-  const base = getCurrentTrip();
-  const copy = JSON.parse(JSON.stringify(base));
-  copy.id = "trip-" + Date.now();
-  copy.tripName = (base.tripName || base.routeName) + " (複製)";
-  state.trips.push(copy);
-  state.activeTripId = copy.id;
-  activeId = copy.points[0]?.id || null;
+  const base = getCurrentTrip(); const copy = JSON.parse(JSON.stringify(base));
+  copy.id = "trip-" + Date.now(); copy.tripName = (base.tripName || base.routeName) + " (複製)";
+  state.trips.push(copy); state.activeTripId = copy.id; currentIndex = 0; hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render();
 };
 document.getElementById("btnDeleteTrip").onclick = () => {
   if (state.trips.length <= 1) return alert("最後の1行程は削除できません");
   state.trips = state.trips.filter(t => t.id !== state.activeTripId);
-  state.activeTripId = state.trips[0].id;
-  activeId = getCurrentTrip().points[0]?.id || null;
+  state.activeTripId = state.trips[0].id; currentIndex = 0; hasEnteredCurrentCircle = false;
   saveState(); syncEditFormFromTrip(); render();
 };
 
-// GitHub音声追加・取得
 document.getElementById("btnAddAudio").onclick = () => {
   const label = document.getElementById("newAudioLabel").value.trim();
   const url = document.getElementById("newAudioUrl").value.trim();
   if (!url) return alert("音声URLを入力してください");
   state.audioLibrary.push({ id: "aud-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5), label: label || url.split("/").pop(), url });
-  document.getElementById("newAudioLabel").value = "";
-  document.getElementById("newAudioUrl").value = "";
+  document.getElementById("newAudioLabel").value = ""; document.getElementById("newAudioUrl").value = "";
   saveState(); renderAudioSelectors();
 };
-
 document.getElementById("btnFetchGhAudio").onclick = async () => {
   const repo = document.getElementById("ghRepo").value.trim();
   const dir = (document.getElementById("ghAudioDir").value.trim() || "sounds").replace(/^\/+|\/+$/g, "");
@@ -845,22 +797,16 @@ document.getElementById("btnFetchGhAudio").onclick = async () => {
     if (!audioFiles.length) return alert("対象フォルダに音声ファイルが見つかりませんでした");
     audioFiles.forEach(f => {
       const rawUrl = f.download_url || `https://raw.githubusercontent.com/${repo}/main/${dir}/${f.name}`;
-      if (!state.audioLibrary.some(a => a.url === rawUrl)) {
-        state.audioLibrary.push({ id: "aud-" + f.sha.slice(0, 8), label: f.name, url: rawUrl });
-      }
+      if (!state.audioLibrary.some(a => a.url === rawUrl)) state.audioLibrary.push({ id: "aud-" + f.sha.slice(0, 8), label: f.name, url: rawUrl });
     });
-    saveState(); renderAudioSelectors();
-    alert(`${audioFiles.length}件の音声を確認しました`);
-  } catch (err) {
-    alert("取得失敗: " + err.message);
-  }
+    saveState(); renderAudioSelectors(); alert(`${audioFiles.length}件の音声を確認しました`);
+  } catch (err) { alert("取得失敗: " + err.message); }
 };
 
 document.getElementById("btnGetGps").onclick = () => {
   if (!navigator.geolocation) return alert("GPS非対応ブラウザです");
   navigator.geolocation.getCurrentPosition(pos => {
-    const lat = Number(pos.coords.latitude.toFixed(6));
-    const lng = Number(pos.coords.longitude.toFixed(6));
+    const lat = Number(pos.coords.latitude.toFixed(6)), lng = Number(pos.coords.longitude.toFixed(6));
     const mode = document.querySelector('input[name="pickMode"]:checked').value;
     if (mode === "point" || mode === "both") { document.getElementById("pLat").value = lat; document.getElementById("pLng").value = lng; }
     if (mode === "trigger" || mode === "both") { document.getElementById("tLat").value = lat; document.getElementById("tLng").value = lng; }
@@ -873,10 +819,9 @@ document.getElementById("btnSavePoint").onclick = () => {
   const id = document.getElementById("editId").value || String(Date.now());
   const point = {
     id,
-    code: document.getElementById("pCode").value.trim() || "000",
     name: document.getElementById("pName").value.trim() || "無名地点",
     time: document.getElementById("pTime").value.trim() || "--:--",
-    radius: Number(document.getElementById("pRadius").value) || 60,
+    radius: Number(document.getElementById("pRadius").value) || 30,
     lat: parseFloat(document.getElementById("pLat").value),
     lng: parseFloat(document.getElementById("pLng").value),
     tLat: parseFloat(document.getElementById("tLat").value),
@@ -887,24 +832,16 @@ document.getElementById("btnSavePoint").onclick = () => {
     items: JSON.parse(JSON.stringify(draftItems))
   };
   const idx = trip.points.findIndex(x => x.id === id);
-  if (idx >= 0) trip.points[idx] = point;
-  else trip.points.push(point);
+  if (idx >= 0) trip.points[idx] = point; else trip.points.push(point);
   saveState(); renderSavedList(); clearForm(); render();
 };
 
 document.getElementById("btnTestSound").onclick = () => {
-  const trip = getCurrentTrip();
-  const prev = trip.soundEnabled; trip.soundEnabled = true;
-  playAlertSound(document.getElementById("editDefaultAudio").value);
-  trip.soundEnabled = prev;
+  const trip = getCurrentTrip(); const prev = trip.soundEnabled; trip.soundEnabled = true;
+  playAlertSound(document.getElementById("editDefaultAudio").value); trip.soundEnabled = prev;
 };
-
 document.getElementById("btnClearForm").onclick = clearForm;
-document.getElementById("btnEdit").onclick = () => {
-  unlockAudio(); hideFullscreenOverlay();
-  document.getElementById("editModal").classList.add("open");
-  syncEditFormFromTrip();
-};
+document.getElementById("btnEdit").onclick = () => { unlockAudio(); hideFullscreenOverlay(); document.getElementById("editModal").classList.add("open"); syncEditFormFromTrip(); };
 document.getElementById("btnCloseEdit").onclick = () => {
   const trip = getCurrentTrip();
   trip.tripName = document.getElementById("editTripName").value.trim() || trip.tripName;
@@ -914,9 +851,7 @@ document.getElementById("btnCloseEdit").onclick = () => {
   trip.defaultAudioId = document.getElementById("editDefaultAudio").value || "";
   state.ghRepo = document.getElementById("ghRepo").value.trim();
   state.ghAudioDir = (document.getElementById("ghAudioDir").value.trim() || "sounds").replace(/^\/+|\/+$/g, "");
-  saveState();
-  document.getElementById("editModal").classList.remove("open");
-  render();
+  saveState(); document.getElementById("editModal").classList.remove("open"); render();
 };
 document.getElementById("btnDim").onclick = () => { unlockAudio(); document.getElementById("screen").classList.toggle("dimmed"); };
 document.getElementById("btnWatch").onclick = () => { unlockAudio(); hideFullscreenOverlay(); document.getElementById("screen").classList.remove("dimmed"); };
@@ -931,13 +866,21 @@ if (navigator.geolocation) {
     const { latitude, longitude } = pos.coords;
     document.getElementById("gpsStatus").textContent = `GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
     const trip = getCurrentTrip();
-    let best = null, bestDist = Infinity;
-    for (const p of trip.points) {
-      const d = distanceMeters(latitude, longitude, p.tLat, p.tLng);
-      if (d <= (p.radius || 60) && d < bestDist) { best = p; bestDist = d; }
-    }
-    if (best && best.id !== activeId) {
-      activeId = best.id; render(); showFullscreenOverlay(best);
+    const target = trip.points[currentIndex];
+    if (!target) return;
+    const radius = Number(target.radius) || 30;
+    const d = distanceMeters(latitude, longitude, target.tLat, target.tLng);
+
+    if (d <= radius) {
+      hasEnteredCurrentCircle = true;
+    } else if (hasEnteredCurrentCircle && d > radius) {
+      // 半径30mの円に入ってから出た → 全画面表示して1段進行
+      hasEnteredCurrentCircle = false;
+      showFullscreenOverlay(target);
+      if (currentIndex < trip.points.length - 1) {
+        currentIndex += 1;
+        render();
+      }
     }
   }, err => {
     const msg = { 1: "許可なし", 2: "測位不能", 3: "タイムアウト" }[err.code] || err.code;
