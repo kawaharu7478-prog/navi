@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>運転士支援装置（点滅時間可変・デフォルト0.5秒）</title>
+<title>運転士支援装置（音声再生修正・単一非点滅・並び替え・運行開始）</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
@@ -173,9 +173,11 @@
   }
 
   .btn { border: 1px solid #000; border-radius: 4px; padding: 8px 12px; font-weight: bold; cursor: pointer; font-size: 0.9rem; background: #e9ecef; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-cyan { background: #8be9f5; color: #000; }
   .btn-yellow { background: #ffe45e; color: #000; }
   .btn-green { background: #7be07b; color: #000; }
+  .btn-orange { background: #ffb84d; color: #000; }
 
   /* 全画面オーバーレイ表示（地点名なし・画面いっぱい） */
   .fullscreen-overlay {
@@ -185,7 +187,6 @@
   }
   .fullscreen-overlay.show { display: flex; }
   .fs-stage { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; text-align: center; padding: 20px 28px; overflow: hidden; }
-  .fs-stage.blank { background: #000; }
   .fs-text { font-size: clamp(2.8rem, 9.5vw, 7rem); font-weight: 900; line-height: 1.12; white-space: pre-wrap; word-break: break-word; }
   .fs-img { width: 100%; height: 100%; object-fit: contain; }
   .fs-hint { position: fixed; bottom: 12px; right: 14px; background: rgba(0,0,0,0.65); color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 0.85rem; pointer-events: none; }
@@ -209,6 +210,7 @@
   details.acc[open] summary::after { content: "▲ 閉じる"; }
   details.acc .acc-body { padding: 10px 12px; border-top: 1px solid #d1d5db; }
 
+  .saved-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .map-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; padding: 8px; background: #e2e6ea; border-radius: 6px; font-size: 0.88rem; }
   .map-controls label { display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
   #pickerMap { width: 100%; height: 240px; margin-top: 6px; border: 1px solid #888; border-radius: 6px; z-index: 1; }
@@ -248,7 +250,7 @@
       <div class="list" id="pointList"></div>
     </div>
 
-    <!-- 下部横バー：現在時刻（秒付き）・ダイヤ番号・現在地に戻す・音・輝・メニュー -->
+    <!-- 下部横バー：現在時刻（秒付き）・ダイヤ番号・運行開始・現在地に戻す・音・輝・メニュー -->
     <div class="bottom-bar">
       <div class="bottom-info">
         <div class="bottom-clock" id="clock">
@@ -257,6 +259,7 @@
         <div class="bottom-dia">ダイヤ <span id="diaNo">122010</span></div>
       </div>
       <div class="bottom-btns">
+        <button class="btn btn-orange" id="btnStartOperation">運行開始</button>
         <button class="btn btn-green" id="btnResetToGps">現在地に戻す</button>
         <button class="btn btn-cyan" id="btnDim">音・輝</button>
         <button class="btn btn-yellow" id="btnEdit">メニュー</button>
@@ -400,7 +403,7 @@
 
         <div style="display:flex; justify-content:space-between; align-items:end; margin-top:12px; flex-wrap:wrap; gap:8px;">
           <div>
-            <h4 style="margin:0;">表示する文字列・画像（順番ループ）</h4>
+            <h4 style="margin:0;">表示する文字列・画像（複数時のみ点滅ループ）</h4>
           </div>
           <div style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
             <div style="width:140px;">
@@ -423,6 +426,10 @@
     <details class="acc">
       <summary>登録済み地点一覧</summary>
       <div class="acc-body">
+        <div class="saved-toolbar">
+          <button type="button" class="btn btn-cyan" id="btnReversePoints">並び順を逆にする</button>
+          <span id="audioDebugHint" style="font-size:0.8rem; color:#4b5563;"></span>
+        </div>
         <div id="savedList"></div>
       </div>
     </details>
@@ -435,7 +442,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const STORAGE_KEY = "driver_assist_data_v11";
+const STORAGE_KEY = "driver_assist_data_v12";
 const DEFAULT_TEXT_COLOR = "#000000";
 const DEFAULT_BG_COLOR = "#ffffff";
 const DEFAULT_BLINK_SEC = 0.5;
@@ -497,8 +504,11 @@ let isApplyingHistory = false;
 
 let draftItems = [];
 let overlayTimer = null, overlayCountdownInterval = null, sequenceInterval = null;
-let sequenceIndex = 0, singleBlankPhase = false, currentOverlayPoint = null;
-let audioCtx = null, currentAudioElement = null;
+let sequenceIndex = 0, currentOverlayPoint = null;
+let audioUnlocked = false;
+const alertAudio = new Audio();
+alertAudio.preload = "auto";
+
 let map = null, pointMarker = null, triggerMarker = null, triggerCircle = null;
 
 function saveState() {
@@ -592,12 +602,20 @@ function exportDataJson() {
 }
 
 function unlockAudio() {
+  if (audioUnlocked) return;
   try {
-    if (!audioCtx) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) audioCtx = new Ctx();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) {
+      const ctx = new Ctx();
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
     }
-    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    alertAudio.muted = false;
+    audioUnlocked = true;
   } catch (_) {}
 }
 
@@ -606,19 +624,47 @@ function findAudioById(audioId) {
   return state.audioLibrary.find(a => a.id === audioId) || null;
 }
 
+function resolveAudioUrl(url) {
+  if (!url) return "";
+  try {
+    return new URL(url, window.location.href).href;
+  } catch (_) {
+    return url;
+  }
+}
+
 function playAlertSound(pointAudioId = "", force = false) {
   const trip = getCurrentTrip();
-  if (!force && !trip.soundEnabled) return;
-  if (currentAudioElement) { currentAudioElement.pause(); currentAudioElement.currentTime = 0; }
   if (pointAudioId === "none") return;
+
   const target = findAudioById(pointAudioId) || findAudioById(trip.defaultAudioId);
+  if (!force && !trip.soundEnabled && !findAudioById(pointAudioId)) return;
+
   if (!target || !target.url) {
     if (force) alert("サウンドが追加されていません。先にサウンドを追加してください。");
     return;
   }
-  unlockAudio();
-  currentAudioElement = new Audio(target.url);
-  currentAudioElement.play().catch(() => {});
+
+  const resolved = resolveAudioUrl(target.url);
+  try {
+    alertAudio.pause();
+    alertAudio.currentTime = 0;
+    alertAudio.src = resolved;
+    alertAudio.muted = false;
+    alertAudio.volume = 1;
+    const p = alertAudio.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(err => {
+        if (force) {
+          alert("再生できませんでした。URLやブラウザの音声許可を確認してください: " + (err?.message || ""));
+        } else {
+          document.getElementById("audioDebugHint").textContent = "音声再生ブロック中（画面をタップすると有効化）";
+        }
+      });
+    }
+  } catch (err) {
+    if (force) alert("再生エラー: " + err.message);
+  }
 }
 
 function initMap() {
@@ -715,15 +761,13 @@ function hideFullscreenOverlay() {
   if (overlayTimer) { clearTimeout(overlayTimer); overlayTimer = null; }
   if (overlayCountdownInterval) { clearInterval(overlayCountdownInterval); overlayCountdownInterval = null; }
   if (sequenceInterval) { clearInterval(sequenceInterval); sequenceInterval = null; }
-  sequenceIndex = 0; singleBlankPhase = false; currentOverlayPoint = null;
+  sequenceIndex = 0; currentOverlayPoint = null;
   document.getElementById("fsOverlay").classList.remove("show");
 }
 
-function renderSequenceFrame(items) {
+function renderSequenceFrame(item) {
   const stage = document.getElementById("fsStage");
   stage.innerHTML = "";
-  if (items.length === 1 && singleBlankPhase) { stage.className = "fs-stage blank"; stage.style.background = "#000000"; return; }
-  const item = items[sequenceIndex % items.length];
   stage.className = "fs-stage";
   if (item.type === "image") {
     stage.style.background = "#000000";
@@ -741,14 +785,18 @@ function showFullscreenOverlay(point) {
   if (!items.length) return;
   hideFullscreenOverlay();
   currentOverlayPoint = point;
-  sequenceIndex = 0; singleBlankPhase = false;
-  renderSequenceFrame(items);
-  const blinkMs = sanitizeBlinkSec(getCurrentTrip().blinkSec) * 1000;
-  sequenceInterval = setInterval(() => {
-    if (items.length === 1) singleBlankPhase = !singleBlankPhase;
-    else sequenceIndex = (sequenceIndex + 1) % items.length;
-    renderSequenceFrame(items);
-  }, blinkMs);
+  sequenceIndex = 0;
+  renderSequenceFrame(items[0]);
+
+  // 1個の場合は点滅させず固定表示、複数の時のみ点滅ループ
+  if (items.length > 1) {
+    const blinkMs = sanitizeBlinkSec(getCurrentTrip().blinkSec) * 1000;
+    sequenceInterval = setInterval(() => {
+      sequenceIndex = (sequenceIndex + 1) % items.length;
+      renderSequenceFrame(items[sequenceIndex]);
+    }, blinkMs);
+  }
+
   const hint = document.getElementById("fsHint");
   const mode = point.closeMode || "timer";
   if (mode === "timer") {
@@ -790,8 +838,8 @@ function renderAudioSelectors() {
 
   const ptSel = document.getElementById("pAudioId");
   const prevPtAudio = ptSel.value;
-  ptSel.innerHTML = `<option value="">音なし（既定を使用しない）</option>` + libOpts;
-  ptSel.value = findAudioById(prevPtAudio) ? prevPtAudio : "";
+  ptSel.innerHTML = `<option value="">既定に従う</option><option value="none">音なし</option>` + libOpts;
+  ptSel.value = (prevPtAudio === "none" || findAudioById(prevPtAudio)) ? prevPtAudio : "";
 
   const listWrap = document.getElementById("audioList");
   listWrap.innerHTML = "";
@@ -806,11 +854,13 @@ function renderAudioSelectors() {
     listWrap.appendChild(row);
   });
   listWrap.querySelectorAll("[data-play]").forEach(b => b.onclick = () => {
+    unlockAudio();
     const item = findAudioById(b.dataset.play);
     if (!item) return;
-    if (currentAudioElement) currentAudioElement.pause();
-    currentAudioElement = new Audio(item.url);
-    currentAudioElement.play().catch(() => alert("再生できませんでした。URLを確認してください。"));
+    alertAudio.pause();
+    alertAudio.currentTime = 0;
+    alertAudio.src = resolveAudioUrl(item.url);
+    alertAudio.play().catch(() => alert("再生できませんでした。URLを確認してください。"));
   });
   listWrap.querySelectorAll("[data-del-audio]").forEach(b => b.onclick = () => {
     pushUndoSnapshot();
@@ -863,6 +913,7 @@ function render() {
 
   const pts = trip.points;
   currentIndex = Math.min(currentIndex, Math.max(0, pts.length - 1));
+  document.getElementById("btnStartOperation").disabled = pts.length === 0;
 
   const slots = [
     { idx: currentIndex - 1, cls: "passed" },
@@ -976,12 +1027,34 @@ function renderSavedList() {
   wrap.innerHTML = "";
   trip.points.forEach((p, i) => {
     const closeLabel = (p.closeMode || "timer") === "timer" ? `${p.closeSec || 5}秒消去` : "タップ消去";
-    const audioName = findAudioById(p.audioId)?.label || "音なし";
+    const audioName = p.audioId === "none" ? "音なし" : (findAudioById(p.audioId)?.label || "既定");
     const item = document.createElement("div");
     item.className = "point-item";
     item.innerHTML = `<div><strong>${i + 1}. ${p.name}</strong> (${p.time})<br><small>半径${p.radius || 30}m / 要素${(p.items || []).length}件 / ${closeLabel} / 音:${audioName}</small></div>
-      <div style="display:flex; gap:6px;"><button class="btn btn-cyan" data-edit="${p.id}">編集</button><button class="btn" data-del="${p.id}">削除</button></div>`;
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn" data-up="${i}" ${i === 0 ? "disabled" : ""}>▲上へ</button>
+        <button type="button" class="btn" data-down="${i}" ${i === trip.points.length - 1 ? "disabled" : ""}>▼下へ</button>
+        <button type="button" class="btn btn-cyan" data-edit="${p.id}">編集</button>
+        <button type="button" class="btn" data-del="${p.id}">削除</button>
+      </div>`;
     wrap.appendChild(item);
+  });
+
+  wrap.querySelectorAll("[data-up]").forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.up);
+    if (i <= 0) return;
+    pushUndoSnapshot();
+    const pts = trip.points;
+    [pts[i - 1], pts[i]] = [pts[i], pts[i - 1]];
+    saveState(); renderSavedList(); render();
+  });
+  wrap.querySelectorAll("[data-down]").forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.down);
+    const pts = trip.points;
+    if (i >= pts.length - 1) return;
+    pushUndoSnapshot();
+    [pts[i], pts[i + 1]] = [pts[i + 1], pts[i]];
+    saveState(); renderSavedList(); render();
   });
   wrap.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { document.getElementById("pointEditorAcc").open = true; loadPointToForm(b.dataset.edit); });
   wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
@@ -990,6 +1063,16 @@ function renderSavedList() {
     saveState(); renderSavedList(); render();
   });
 }
+
+document.getElementById("btnReversePoints").onclick = () => {
+  const trip = getCurrentTrip();
+  if (trip.points.length < 2) return;
+  pushUndoSnapshot();
+  trip.points.reverse();
+  currentIndex = 0;
+  hasEnteredCurrentCircle = false;
+  saveState(); renderSavedList(); render();
+};
 
 function loadPointToForm(id) {
   const p = getCurrentTrip().points.find(x => x.id === id);
@@ -1005,7 +1088,7 @@ function loadPointToForm(id) {
   document.getElementById("pCloseMode").value = p.closeMode || "timer";
   document.getElementById("pCloseSec").value = p.closeSec ?? 5;
   renderAudioSelectors();
-  document.getElementById("pAudioId").value = findAudioById(p.audioId) ? p.audioId : "";
+  document.getElementById("pAudioId").value = (p.audioId === "none" || findAudioById(p.audioId)) ? p.audioId : "";
   draftItems = JSON.parse(JSON.stringify(p.items || []));
   renderItemEditor(); toggleCloseSecInput(); syncMapFromInputs(true);
 }
@@ -1130,6 +1213,17 @@ document.getElementById("btnGetGps").onclick = () => {
   }, err => alert("GPS取得失敗: " + err.message), { enableHighAccuracy: true });
 };
 
+document.getElementById("btnStartOperation").onclick = () => {
+  unlockAudio();
+  hideFullscreenOverlay();
+  const pts = getCurrentTrip().points || [];
+  if (!pts.length) return;
+  currentIndex = 0;
+  hasEnteredCurrentCircle = false;
+  render();
+  document.getElementById("gpsStatus").textContent = `運行開始: ${pts[0].name}`;
+};
+
 document.getElementById("btnResetToGps").onclick = () => {
   unlockAudio();
   if (lastCoords) { snapToNearestPoint(lastCoords.lat, lastCoords.lng); return; }
@@ -1174,6 +1268,7 @@ document.getElementById("btnSavePoint").onclick = () => {
 };
 
 document.getElementById("btnTestSound").onclick = () => {
+  unlockAudio();
   playAlertSound(document.getElementById("editDefaultAudio").value, true);
 };
 document.getElementById("btnClearForm").onclick = clearForm;
